@@ -510,11 +510,9 @@ class MainActivity : Activity() {
                     if (lowRes > 0) msg += getString(R.string.saved_lowres, lowRes)
                     setStatus(msg)
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                    // 全部成功：稍等 toast 出現後自動關閉（分享進來的只關自己，避免把 YouTube 的 task 一起移除）
-                    ui.postDelayed({
-                        if (isDestroyed || isFinishing) return@postDelayed
-                        if (fromShare) finish() else finishAndRemoveTask()
-                    }, 1000)
+                    // 全部成功：跳 toast 並立刻關閉（分享進來的只關自己，避免把 YouTube／IG 的 task 一起移除）
+                    if (isDestroyed || isFinishing) return@post
+                    if (fromShare) finish() else finishAndRemoveTask()
                 } else {
                     val reasons = failed.values.distinct().joinToString("、") { reasonText(it) }
                     val msg = getString(R.string.saved_partial, okIdx.size, failed.size, reasons, failed.size)
