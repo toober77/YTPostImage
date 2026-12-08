@@ -14,8 +14,8 @@ android {
         applicationId = "com.github.toober77.ytpostimage"
         minSdk = 28
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.6.0"
+        versionCode = 10
+        versionName = "1.6.1"
     }
     signingConfigs {
         create("release") {
@@ -48,6 +48,7 @@ android {
     }
 }
 dependencies {
+    implementation("androidx.core:core:1.15.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }

@@ -7,7 +7,7 @@
 - 需要網路連線
 
 ## 安裝
-到 [Releases](https://github.com/toober77/YTPostImage/releases/latest) 下載 `YTPostImage-v1.6.0.apk` 安裝（需允許「安裝不明來源應用程式」）。
+到 [Releases](https://github.com/toober77/YTPostImage/releases/latest) 下載 `YTPostImage-v1.6.1.apk` 安裝（需允許「安裝不明來源應用程式」）。
 
 ## 使用方式
 
@@ -151,6 +151,7 @@ keyPassword=...
 沒有簽章設定時 release APK 會是未簽章版本。keystore 請勿提交到 repo。
 
 ## 版本
+- **v1.6.1**：修正影片預覽播放器的按鈕（關閉、播放／暫停、進度條、時間）在 Android 15 edge-to-edge 下被狀態列／導航列蓋住的問題：控制項放在獨立覆蓋層，依系統列＋螢幕缺口 insets 加 padding，影片本身維持滿版黑底。主畫面與編輯畫面改用相同方式處理系統列與鍵盤 insets（鍵盤打開時底部按鈕／自訂比例輸入框保持可見）。三個畫面都明確採 edge-to-edge，狀態列／導航列透明、圖示白色（深色主題）。
 - **v1.6.0**：新增實驗性 Facebook 貼文支援（圖片＋影片／Reels；`facebook.com` 的貼文、影片、Reel、watch、相片、permalink／story、app 分享短連結 `/share/p|v|r/`、`fb.watch`；`m.`／`web.` 轉成 `www.`）。多圖取官方 embed 的 ld+json（最多 5 張，超過時提示其餘張數），單張與多圖第 1 張改用貼文頁 og:image（去掉 `ctp`）的原尺寸；影片用 embed 的 `hd_src`。檔名 `fb_<id>_<序號>`。IG／Threads／FB 的 User-Agent 統一為 `YTPostImage/1.6`。YouTube、IG、Threads 行為不變。
 - **v1.5.1**：影片縮圖中央的播放按鈕改為可點，開啟 App 內預覽播放器（播放／暫停、進度條、關閉；載入中轉圈；失敗顯示中文錯誤），點播放不會切換選取。Threads 影片（以及沒有封面的 IG 影片）在背景擷取第一幀當縮圖。其他行為不變。
 - **v1.5.0**：新增實驗性 Threads 貼文支援（圖片＋影片；`threads.com`／`threads.net` 的 `/@使用者/post/<代碼>`、`/t/<代碼>`、app 分享短連結 `/share/<token>`；只取目標貼文、不抓上方貼文或引用貼文的媒體；檔名 `th_<代碼>_<序號>`）。IG 與 Threads 的影片縮圖左下角顯示解析度徽章（例如「720p」，從實際影片檔頭讀取）。「找到 N 張」在含影片時改為「找到 N 張圖片、M 個影片」／「找到 M 個影片」。IG／Threads 的 User-Agent 改為 `YTPostImage/1.5`。YouTube 行為不變。

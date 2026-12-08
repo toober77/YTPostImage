@@ -76,6 +76,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SystemBarInsets.enableEdgeToEdge(this)
         buildUi()
         handleIntent(intent)
     }
@@ -105,15 +106,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(COL_BG)
             setPadding(dp(6), dp(4), dp(6), dp(4))
-            setOnApplyWindowInsetsListener { v, insets ->
-                @Suppress("DEPRECATION")
-                v.setPadding(
-                    dp(6) + insets.systemWindowInsetLeft, dp(4) + insets.systemWindowInsetTop,
-                    dp(6) + insets.systemWindowInsetRight, dp(4) + insets.systemWindowInsetBottom
-                )
-                insets
-            }
         }
+        // edge-to-edge：系統列＋缺口＋鍵盤（輸入框在上方；鍵盤打開時底部按鈕仍要在鍵盤上方）
+        SystemBarInsets.pad(root, includeIme = true)
         // 上列：左邊（輸入框＋提示），右邊（貼上並抓圖）
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

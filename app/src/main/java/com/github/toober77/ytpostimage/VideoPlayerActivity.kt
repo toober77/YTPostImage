@@ -46,7 +46,11 @@ class VideoPlayerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra(EXTRA_URL)
+        SystemBarInsets.enableEdgeToEdge(this)
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        // 控制項（關閉、播放／暫停、進度、時間）放在獨立的覆蓋層，依系統列 insets 加 padding，避免被狀態列／導航列蓋住；
+        // 影片本身維持滿版（黑底）。
+        val controls = FrameLayout(this).apply { tag = "player_controls" }
 
         video = VideoView(this)
         root.addView(video, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
@@ -84,7 +88,7 @@ class VideoPlayerActivity : Activity() {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x99000000.toInt()) }
             setOnClickListener { finish() }
         }
-        root.addView(close, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.START).apply { setMargins(dp(12), dp(12), 0, 0) })
+        controls.addView(close, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.START).apply { setMargins(dp(12), dp(12), 0, 0) })
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -117,7 +121,9 @@ class VideoPlayerActivity : Activity() {
         bar.addView(seek, LinearLayout.LayoutParams(0, -2, 1f))
         time = TextView(this).apply { setTextColor(Color.WHITE); textSize = 12f; text = "0:00 / 0:00" }
         bar.addView(time, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
-        root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
+        controls.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(16)) })
+        root.addView(controls, FrameLayout.LayoutParams(-1, -1))
+        SystemBarInsets.pad(controls)
 
         setContentView(root)
 

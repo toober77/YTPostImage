@@ -51,6 +51,7 @@ class EditActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SystemBarInsets.enableEdgeToEdge(this)
         val iid = intent.getStringExtra(EXTRA_ID) ?: run { finish(); return }
         img = EditStore.image(iid) ?: PostImage(iid, intent.getStringExtra(EXTRA_HOST) ?: "yt3.ggpht.com")
         buildUi()
@@ -109,12 +110,9 @@ class EditActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(COL_BG)
-            setOnApplyWindowInsetsListener { v, insets ->
-                @Suppress("DEPRECATION")
-                v.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
-                insets
-            }
         }
+        // edge-to-edge：系統列＋缺口＋鍵盤（自訂比例輸入框在下方，鍵盤打開時要保持可見）
+        SystemBarInsets.pad(root, includeIme = true)
         // 上列：取消 / 標題 / 完成
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(4), 0) }
         top.addView(flatButton(getString(R.string.cancel)) { finish() })
