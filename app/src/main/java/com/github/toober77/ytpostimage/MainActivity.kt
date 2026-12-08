@@ -58,6 +58,10 @@ class MainActivity : Activity() {
     private var busy = false
     private var pendingSave = false
     private var fromShare = false
+    /** 影片解析度徽章文字（影片網址 → 「720p」）；背景讀 MP4 檔頭後更新。 */
+    private val videoLabels = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** 每次顯示新貼文 +1，避免舊貼文的解析度結果套到新貼文。 */
+    private var loadGen = 0
 
     private companion object {
         const val COL_BG = 0xFF121212.toInt()
@@ -266,6 +270,15 @@ class MainActivity : Activity() {
         }
         /** 影片縮圖中央的播放圖示（只有影片顯示）。 */
         val play = PlayBadge(ctx).apply { visibility = View.GONE }
+        /** 影片解析度徽章（左下角，例如「720p」）；只在影片且已知解析度時顯示。 */
+        val resBadge = TextView(ctx).apply {
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            background = GradientDrawable().apply { cornerRadius = dp(9).toFloat(); setColor(0xCC000000.toInt()) }
+            visibility = View.GONE
+            tag = "video_res_badge"
+        }
 
         init {
             addView(image, LayoutParams(-1, -1))
@@ -274,6 +287,7 @@ class MainActivity : Activity() {
             addView(badge, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
             addView(edit, LayoutParams(dp(40), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
             addView(play, LayoutParams(dp(52), dp(52), Gravity.CENTER))
+            addView(resBadge, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
             setOnClickListener { toggle(pos) }
         }
 
@@ -287,6 +301,9 @@ class MainActivity : Activity() {
             // 影片：沒有編輯鈕，中央顯示播放圖示
             edit.visibility = if (video) View.GONE else View.VISIBLE
             play.visibility = if (video) View.VISIBLE else View.GONE
+            val label = if (video) images[pos].videoUrl?.let { videoLabels[it] } else null
+            resBadge.text = label ?: ""
+            resBadge.visibility = if (label != null) View.VISIBLE else View.GONE
             val bmp = bitmapFor(pos)
             if (bmp != null) {
                 image.setImageBitmap(bmp)
@@ -325,6 +342,7 @@ class MainActivity : Activity() {
 
     private fun showImages(imgs: List<PostImage>) {
         images = imgs
+        loadGen++
         EditStore.registerImages(imgs)
         selected = BooleanArray(imgs.size) { true }
         failedIdx = emptySet()
@@ -335,9 +353,21 @@ class MainActivity : Activity() {
     /** 測試用：不經網路直接顯示一組圖片。 */
     internal fun showImagesForTest(imgs: List<PostImage>, id: String) {
         filePrefix = id
-        setStatus(getString(R.string.found_n, imgs.size))
+        setStatus(foundText(imgs))
         showImages(imgs)
     }
+
+    /** 測試用：顯示一組項目並在背景讀影片解析度。 */
+    internal fun showImagesAndProbeForTest(imgs: List<PostImage>, id: String) {
+        showImagesForTest(imgs, id)
+        probeVideoResolutions()
+    }
+    /** 測試用：直接設定某影片網址的解析度徽章文字。 */
+    internal fun seedVideoLabel(videoUrl: String, label: String) { videoLabels[videoUrl] = label; cells.forEach { it.bind() } }
+
+    /** 測試用：第 pos 格的影片解析度徽章文字；沒顯示回傳 null。 */
+    internal fun videoBadgeForTest(pos: Int): String? =
+        cells.getOrNull(pos)?.resBadge?.takeIf { it.visibility == View.VISIBLE }?.text?.toString()
 
     internal fun cellAspectForTest(pos: Int) = cells[pos].aspect
     internal fun cellBitmapForTest(pos: Int): Bitmap? = bitmapFor(pos)
@@ -391,20 +421,42 @@ class MainActivity : Activity() {
         EditStore.clear()
         showImages(emptyList())
         setBusy(true)
-        setStatus(getString(if (link is Link.Instagram) R.string.fetching_ig else R.string.fetching))
-        io.execute {
-            // Pair<成功結果, 訊息>；成功時訊息（可為 null）附加在「找到 N 張」後面
-            var note: String? = null
-            val result: Pair<List<PostImage>?, String?> = try {
+        setStatus(
+            getString(
                 when (link) {
+                    is Link.Instagram -> R.string.fetching_ig
+                    is Link.Threads -> R.string.fetching_threads
+                    else -> R.string.fetching
+                }
+            )
+        )
+        io.execute {
+            // Pair<成功結果, 訊息>；成功時訊息（可為 null）附加在「找到 N 個」後面
+            var note: String? = null
+            var prefix: String? = link.filePrefix
+            var shownUrl: String? = null
+            // 解析後的平台（Threads 短連結會在這裡換成正式貼文）；錯誤訊息依平台決定
+            var platform: Link = link
+            val result: Pair<List<PostImage>?, String?> = try {
+                var lnk: Link = link
+                if (lnk is Link.Threads && lnk.link.isShare) {
+                    // Threads app 的分享短連結：先跟隨轉址得到 /@user/post/<code>
+                    val resolved = ThreadsParser.parseLink(YouTubeClient.resolveRedirect(lnk.link.shareUrl!!))
+                    if (resolved?.code == null) throw ShareLinkException()
+                    lnk = Link.Threads(resolved)
+                    platform = lnk
+                    prefix = lnk.filePrefix
+                    shownUrl = resolved.canonicalUrl
+                }
+                when (lnk) {
                     is Link.YouTube -> {
-                        val html = YouTubeClient.fetchHtml(link.canonicalUrl)
-                        val imgs = PostParser.parseImages(html, link.postId)
+                        val html = YouTubeClient.fetchHtml(lnk.canonicalUrl)
+                        val imgs = PostParser.parseImages(html, lnk.postId)
                         if (imgs.isEmpty()) null to getString(R.string.err_no_images) else imgs to null
                     }
                     is Link.Instagram -> {
-                        val html = YouTubeClient.fetchInstagramEmbed(link.link)
-                        val r = InstagramParser.parse(html, link.link)
+                        val html = YouTubeClient.fetchInstagramEmbed(lnk.link)
+                        val r = InstagramParser.parse(html, lnk.link)
                         when {
                             r.images.isNotEmpty() -> {
                                 if (r.skippedVideos > 0) note = getString(R.string.ig_skipped_videos, r.skippedVideos)
@@ -414,31 +466,105 @@ class MainActivity : Activity() {
                             else -> null to getString(R.string.err_ig_blocked)
                         }
                     }
+                    is Link.Threads -> {
+                        val tl = lnk.link
+                        val html = YouTubeClient.fetchThreadsEmbed(tl)
+                        val r = ThreadsParser.parse(html, tl.code!!)
+                        when {
+                            r.media.isNotEmpty() -> r.media to null
+                            r.targetFound -> null to getString(R.string.err_threads_no_media)
+                            else -> null to getString(R.string.err_threads_unavailable)
+                        }
+                    }
                 }
+            } catch (e: ShareLinkException) {
+                null to getString(R.string.err_threads_share)
             } catch (e: ConsentException) {
                 null to getString(R.string.err_consent)
             } catch (e: HttpStatusException) {
                 when {
-                    link is Link.Instagram -> null to getString(R.string.err_ig_blocked)
+                    platform is Link.Instagram -> null to getString(R.string.err_ig_blocked)
+                    platform is Link.Threads && (platform as Link.Threads).link.isShare -> null to getString(R.string.err_threads_share)
+                    platform is Link.Threads -> null to getString(R.string.err_threads_unavailable)
                     e.code == 404 || e.code == 410 -> null to getString(R.string.err_not_found)
                     else -> null to getString(R.string.err_http, e.code)
                 }
             } catch (e: IOException) {
                 null to getString(R.string.err_network)
             } catch (e: Exception) {
-                null to getString(if (link is Link.Instagram) R.string.err_ig_blocked else R.string.err_parse)
+                null to getString(
+                    when (platform) {
+                        is Link.Instagram -> R.string.err_ig_blocked
+                        is Link.Threads -> R.string.err_threads_parse
+                        else -> R.string.err_parse
+                    }
+                )
             }
             ui.post {
                 if (isDestroyed) return@post
                 setBusy(false)
+                if (!prefix.isNullOrEmpty()) filePrefix = prefix
+                shownUrl?.let { input.setText(it) }
                 val imgs = result.first
                 if (imgs == null) {
                     setStatus(result.second ?: "", true)
                 } else {
-                    setStatus(getString(R.string.found_n, imgs.size) + (note ?: ""))
+                    setStatus(foundText(imgs) + (note ?: ""))
                     showImages(imgs)
+                    probeVideoResolutions()
                 }
             }
+        }
+    }
+
+    /** 「找到 …」：只有圖片時沿用「找到 N 張」；含影片時改用「N 個」。 */
+    private fun foundText(imgs: List<PostImage>): String {
+        val videos = imgs.count { it.isVideo }
+        if (videos == 0) return getString(R.string.found_n, imgs.size)
+        val pics = imgs.size - videos
+        val body = if (pics == 0) getString(R.string.found_videos, videos) else getString(R.string.found_pics_videos, pics, videos)
+        return body + getString(R.string.found_suffix)
+    }
+
+    /**
+     * 背景讀取每個影片檔開頭（HTTP Range 256KB），解析 MP4 檔頭得到實際檔案的顯示尺寸，更新縮圖左下角的解析度徽章。
+     * 讀不到就不顯示徽章（不顯示錯誤數字）。
+     */
+    private fun probeVideoResolutions() {
+        val gen = loadGen
+        val urls = images.filter { it.isVideo }.mapNotNull { it.videoUrl }.distinct()
+        for (u in urls) {
+            if (videoLabels.containsKey(u)) continue
+            io.execute {
+                val label = try {
+                    Mp4Info.badgeLabel(Mp4Info.parseVideoSize(YouTubeClient.fetchHead(u)))
+                } catch (_: Throwable) {
+                    null
+                } ?: retrieverLabel(u)
+                if (label != null) {
+                    videoLabels[u] = label
+                    ui.post {
+                        if (!isDestroyed && gen == loadGen) cells.forEach { it.bind() }
+                    }
+                }
+            }
+        }
+    }
+
+    /** 備援：用 MediaMetadataRetriever 讀遠端影片的寬高與旋轉。 */
+    private fun retrieverLabel(url: String): String? {
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            r.setDataSource(url, HashMap())
+            val w = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: return null
+            val h = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: return null
+            val rot = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val size = if (rot == 90 || rot == 270) Mp4Info.VideoSize(h, w, true) else Mp4Info.VideoSize(w, h, false)
+            Mp4Info.badgeLabel(size)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { r.release() } catch (_: Throwable) {}
         }
     }
 

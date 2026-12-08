@@ -1,13 +1,13 @@
-# YTPostImage（YouTube 社群貼文／IG 貼文存圖）
+# YTPostImage（YouTube 社群貼文／IG／Threads 貼文存圖）
 
-分享或貼上 YouTube 社群貼文連結（**v1.3.0 起另有實驗性的 Instagram 貼文支援，v1.4.0 起 IG 也支援影片／Reels**），一鍵把貼文**所有圖片以原尺寸**存到相簿（Pictures/YTPostImage）；IG 的影片存到「影片/YTPostImage」（Movies/YTPostImage）。不需登入、不需 API key。
+分享或貼上 YouTube 社群貼文連結（**v1.3.0 起另有實驗性的 Instagram 貼文支援，v1.4.0 起 IG 也支援影片／Reels；v1.5.0 起另有實驗性的 Threads 貼文支援**），一鍵把貼文**所有圖片以原尺寸**存到相簿（Pictures/YTPostImage）；IG 的影片存到「影片/YTPostImage」（Movies/YTPostImage）。不需登入、不需 API key。
 
 ## 需求
 - Android 9（API 28）以上
 - 需要網路連線
 
 ## 安裝
-到 [Releases](https://github.com/toober77/YTPostImage/releases/latest) 下載 `YTPostImage-v1.4.0.apk` 安裝（需允許「安裝不明來源應用程式」）。
+到 [Releases](https://github.com/toober77/YTPostImage/releases/latest) 下載 `YTPostImage-v1.5.0.apk` 安裝（需允許「安裝不明來源應用程式」）。
 
 ## 使用方式
 
@@ -44,9 +44,28 @@ v1.3.0 起可貼上或從 Instagram 分享 IG 貼文連結，App 會**自動判�
 - 影片縮圖使用封面圖並在中央顯示播放圖示，**影片沒有編輯按鈕**（裁切／旋轉只適用圖片）。
 - 影片以**串流方式直接寫入相簿**（不把整檔放進記憶體），下載中會顯示已下載的 MB 數；失敗時不會留下半成品。
 - 私人、已刪除或被 IG 擋下的貼文會顯示「IG 擋下來了，或這篇是私人／已刪除貼文（IG 功能為實驗性）」。
-- 運作方式：讀取公開的 `https://www.instagram.com/p/<代碼>/embed/captioned/` 頁面（User-Agent 為 `YTPostImage/1.4`，不偽裝成瀏覽器或搜尋引擎），輪播從頁面內的 `contextJSON` 取出每張圖的原尺寸網址與影片的 `video_url`，單張照片讀 `<img class="EmbeddedMediaImage">`。
+- 運作方式：讀取公開的 `https://www.instagram.com/p/<代碼>/embed/captioned/` 頁面（User-Agent 為 `YTPostImage/1.5`，不偽裝成瀏覽器或搜尋引擎），輪播從頁面內的 `contextJSON` 取出每張圖的原尺寸網址與影片的 `video_url`，單張照片讀 `<img class="EmbeddedMediaImage">`。
 - ⚠️ IG 的圖片網址是**帶簽章、幾天內過期**的，所以抓完請立刻儲存（過期後重新按「貼上並抓圖」即可）。
 - ⚠️ 這是**實驗性**功能：IG 可能隨時改版、限流或封鎖，導致無法使用，之後可能需要更新 App。
+
+## Threads 貼文（實驗性）
+
+v1.5.0 起可貼上或從 Threads app 分享 Threads 貼文連結，App 會自動判斷是 YouTube、IG 還是 Threads；縮圖、選取、儲存、重試、自動關閉都相同。
+
+- 支援的連結：`threads.com/@使用者/post/<代碼>`、`threads.net/@使用者/post/<代碼>`（後面可接標題 slug、`?xmt=…` 等參數，會自動忽略）、`threads.com/t/<代碼>`，以及 Threads app「分享 → 複製連結」產生的短連結 `threads.com/share/<token>`（會先跟隨轉址找到正式貼文；失敗時提示改用貼文本身的連結）。
+- 運作方式：讀取公開的官方 embed 頁 `https://www.threads.com/@x/post/<代碼>/embed`（User-Agent 為 `YTPostImage/1.5`，不需登入、不偽裝成瀏覽器或爬蟲）。
+- **只抓這則貼文本身的媒體**：如果連結是「回覆」或串文的續篇，embed 頁會把上方的原貼文／前一篇一起顯示；App 只取目標貼文那一塊，不會抓上方貼文的圖。引用的貼文（quote）也不會抓。
+- 圖片存到「圖片/YTPostImage」，影片存到「影片/YTPostImage」，檔名 `th_<代碼>_<序號>.<副檔名>`，順序與編號依貼文中的排列（圖影混合輪播也照順序）。
+- 目標貼文沒有圖片或影片（例如純文字回覆）時顯示「這則 Threads 貼文沒有圖片或影片」。
+- ⚠️ embed 頁提供的影片畫質不一定是最高畫質（實測有 360p、720p 等）；縮圖左下角的解析度徽章會顯示實際會存下來的影片畫質。
+- ⚠️ 圖片／影片網址帶簽章、會過期（影片約 1～4 天），抓完請立刻儲存。
+- ⚠️ 這是**實驗性**功能：Threads 改版可能讓解析失效。
+
+## 影片解析度徽章（v1.5.0）
+
+IG 與 Threads 的影片縮圖左下角會顯示小徽章，例如「720p」，代表**實際會存下來的影片檔**的畫質（取短邊，例如 720×1280 與 1280×720 都是 720p；718×1276 這類只差幾 px 的會顯示 720p，608×1080 則照實顯示 608p）。
+- 解析度是從影片檔本身讀出來的：在背景用 HTTP Range 只讀影片開頭 256KB（MP4 的索引 `moov` 在檔案前面），解析 `tkhd`／`stsd` 的寬高，並考慮旋轉 90°／270°；讀不到時改用系統的 MediaMetadataRetriever；都失敗就不顯示徽章。不會用網頁上的尺寸資料（可能和實際檔案不同）。
+- 圖片縮圖不加徽章。
 
 ## 編輯圖片（裁切／旋轉）
 
@@ -102,6 +121,7 @@ keyPassword=...
 沒有簽章設定時 release APK 會是未簽章版本。keystore 請勿提交到 repo。
 
 ## 版本
+- **v1.5.0**：新增實驗性 Threads 貼文支援（圖片＋影片；`threads.com`／`threads.net` 的 `/@使用者/post/<代碼>`、`/t/<代碼>`、app 分享短連結 `/share/<token>`；只取目標貼文、不抓上方貼文或引用貼文的媒體；檔名 `th_<代碼>_<序號>`）。IG 與 Threads 的影片縮圖左下角顯示解析度徽章（例如「720p」，從實際影片檔頭讀取）。「找到 N 張」在含影片時改為「找到 N 張圖片、M 個影片」／「找到 M 個影片」。IG／Threads 的 User-Agent 改為 `YTPostImage/1.5`。YouTube 行為不變。
 - **v1.4.0**：IG 支援下載影片（實驗性）：Reels、單支影片貼文、輪播中的影片都會抓出 mp4，存到「影片/YTPostImage」（`ig_<代碼>_<序號>.mp4`）；影片縮圖顯示封面＋播放圖示，沒有編輯鈕；影片以串流寫入，下載中顯示 MB 進度。IG 的 User-Agent 改為 `YTPostImage/1.4`。YouTube 行為不變。
 - **v1.3.1**：全部儲存成功後立刻跳出提示並關閉畫面（不再等 1 秒）；失敗時仍不自動關閉。
 - **v1.3.0**：新增實驗性 Instagram 貼文支援（`/p/`、`/reel/`、`/tv/`，自動判斷平台，檔名 `ig_<代碼>_<序號>`）；輸入框提示改為「YouTube 社群貼文或 IG 貼文」。YouTube 行為與介面不變。

@@ -39,6 +39,7 @@ class TinyHttpServer(routes: Map<String, Pair<String, ByteArray>>) {
                     if (sb.endsWith("\r\n\r\n")) break
                 }
                 val path = sb.toString().split(" ")[1].substringBefore('?')
+                val rangeMax = Regex("""(?im)^Range:\s*bytes=0-(\d+)""").find(sb.toString())?.groupValues?.get(1)?.toIntOrNull()
                 hits[path] = (hits[path] ?: 0) + 1
                 val out = sock.getOutputStream()
                 val r = routes[path]
@@ -46,7 +47,12 @@ class TinyHttpServer(routes: Map<String, Pair<String, ByteArray>>) {
                     out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
                     out.flush(); return
                 }
-                val body = r.second
+                var body = r.second
+                if (rangeMax != null && rangeMax + 1 < body.size) {
+                    val part = body.copyOf(rangeMax + 1)
+                    out.write("HTTP/1.1 206 Partial Content\r\nContent-Type: ${r.first}\r\nContent-Range: bytes 0-$rangeMax/${body.size}\r\nContent-Length: ${part.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    out.write(part); out.flush(); return
+                }
                 out.write("HTTP/1.1 200 OK\r\nContent-Type: ${r.first}\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
                 val n = truncate[path] ?: body.size
                 out.write(body, 0, minOf(n, body.size))

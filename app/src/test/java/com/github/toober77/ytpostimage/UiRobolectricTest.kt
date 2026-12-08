@@ -352,6 +352,7 @@ class UiRobolectricTest {
             val imgs = when (link) {
                 is Link.YouTube -> PostParser.parseImages(YouTubeClient.fetchHtml(link.canonicalUrl), link.postId)
                 is Link.Instagram -> InstagramParser.parse(YouTubeClient.fetchInstagramEmbed(link.link), link.link).images
+                is Link.Threads -> ThreadsParser.parse(YouTubeClient.fetchThreadsEmbed(link.link), link.link.code ?: "").media
             }
             val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
             val a = ctrl.get()
@@ -684,4 +685,48 @@ class UiRobolectricTest {
             assertTrue("auto close after full success", a.isFinishing)
         } finally { srv.stop() }
     }
+
+    // ---------- v1.5.0：Threads 混合輪播＋影片解析度徽章 ----------
+    private fun gz(name: String): ByteArray =
+        java.util.zip.GZIPInputStream(javaClass.classLoader!!.getResourceAsStream(name)!!).use { it.readBytes() }
+
+    @Test fun threadsMixedCarouselShowsVideoResolutionBadges() {
+        val html = String(gz("th_mixed_DWO52_igL3r.html.gz"), Charsets.UTF_8)
+        val parsed = ThreadsParser.parse(html, "DWO52_igL3r")
+        assertEquals(listOf(MediaKind.VIDEO, MediaKind.VIDEO, MediaKind.IMAGE), parsed.media.map { it.kind })
+        val head = gz("mp4_threads_720x1280.bin.gz")
+        // 第三個項目是照片；縮圖用合成圖
+        val photo = jpeg(solid(1080, 1350, 0xFF6A4C93.toInt(), "PHOTO"))
+        val srv = TinyHttpServer(mapOf(
+            "/v1.mp4" to ("video/mp4" to head),
+            "/v2.mp4" to ("video/mp4" to gz("mp4_ig_608x1080.bin.gz")),
+            "/p.jpg" to ("image/jpeg" to photo),
+        ))
+        try {
+            val imgs = parsed.media.mapIndexed { i, m ->
+                if (m.isVideo) m.copy(videoUrl = srv.url(if (i == 0) "/v1.mp4" else "/v2.mp4"))
+                else m.copy(fullUrl = srv.url("/p.jpg"), thumb = srv.url("/p.jpg"))
+            }
+            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+            a.showImagesAndProbeForTest(imgs, "th_DWO52_igL3r")
+            val deadline = System.currentTimeMillis() + 15000
+            while (System.currentTimeMillis() < deadline && (a.videoBadgeForTest(0) == null || a.videoBadgeForTest(1) == null)) {
+                shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(50)
+            }
+            repeat(20) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(30) }
+            assertEquals("720p", a.videoBadgeForTest(0))
+            assertEquals("608p", a.videoBadgeForTest(1))
+            assertNull("images have no resolution badge", a.videoBadgeForTest(2))
+            val views = allViews(a.window.decorView)
+            assertEquals(2, views.filter { it.javaClass.simpleName == "PlayBadge" && it.visibility == View.VISIBLE }.size)
+            assertEquals("edit button only on the photo", 1, editButtons(a.window.decorView).count { it.visibility == View.VISIBLE })
+            val dir = File(System.getenv("YTPOST_SHOTS_V150") ?: "/workspace/release/YTPostImage-v1.5.0-screens").apply { mkdirs() }
+            val v = a.window.decorView
+            val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            v.draw(Canvas(bmp))
+            File(dir, "threads_mixed_carousel_resolution_badges.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            println("SHOT ${File(dir, "threads_mixed_carousel_resolution_badges.png").absolutePath}")
+        } finally { srv.stop() }
+    }
+
 }

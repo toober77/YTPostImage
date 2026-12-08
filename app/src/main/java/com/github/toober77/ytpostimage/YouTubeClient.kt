@@ -31,18 +31,20 @@ object YouTubeClient {
     private const val MAX_HTML = 12 * 1024 * 1024
     private const val MAX_IMAGE = 64 * 1024 * 1024
 
-    /** IG 一律用非瀏覽器 UA（瀏覽器 UA 只會拿到空殼 JS 頁）；不偽裝成搜尋引擎爬蟲。 */
-    const val IG_USER_AGENT = "YTPostImage/1.4"
+    /** IG／Threads 一律用誠實的 App UA（瀏覽器 UA 只會拿到空殼 JS 頁）；不偽裝成搜尋引擎爬蟲。 */
+    const val IG_USER_AGENT = "YTPostImage/1.5"
 
-    private fun isIgHost(host: String) = host.endsWith("instagram.com") || host.endsWith("cdninstagram.com") || host.endsWith("fbcdn.net")
+    private fun isIgHost(host: String) = host.endsWith("instagram.com") || host.endsWith("cdninstagram.com") || host.endsWith("fbcdn.net") ||
+        host == "threads.com" || host.endsWith(".threads.com") || host == "threads.net" || host.endsWith(".threads.net")
 
-    private fun open(url: String, forImage: Boolean): HttpURLConnection {
+    private fun open(url: String, forImage: Boolean, range: String? = null): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
         val ig = isIgHost(URL(url).host)
         c.instanceFollowRedirects = false
         c.connectTimeout = 15000
         c.readTimeout = 30000
         c.setRequestProperty("User-Agent", if (ig) IG_USER_AGENT else USER_AGENT)
+        if (range != null) c.setRequestProperty("Range", range)
         c.setRequestProperty("Accept-Language", ACCEPT_LANGUAGE)
         c.setRequestProperty("Accept-Encoding", "gzip")
         if (forImage) {
@@ -99,6 +101,66 @@ object YouTubeClient {
 
     /** 下載 IG 的 embed 頁（`/p/<code>/embed/captioned/`）。 */
     fun fetchInstagramEmbed(link: IgLink): String = String(get(link.embedUrl, false).second, Charsets.UTF_8)
+
+    /** 下載 Threads 的官方 embed 頁（`/@x/post/<code>/embed`）。 */
+    fun fetchThreadsEmbed(link: ThreadsLink): String = String(get(link.embedUrl, false).second, Charsets.UTF_8)
+
+    /**
+     * 跟隨轉址，回傳最終網址（不下載內容）。用於 Threads app 分享的短連結 `/share/<token>` → `/@user/post/<code>`。
+     * 若沒有轉址就回傳原網址。
+     */
+    fun resolveRedirect(url: String): String {
+        var u = url
+        repeat(7) {
+            val c = open(u, false)
+            try {
+                c.requestMethod = "GET"
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location") ?: return u
+                    u = URL(URL(u), loc).toString()
+                    return@repeat
+                }
+                return u
+            } finally {
+                c.disconnect()
+            }
+        }
+        return u
+    }
+
+    /**
+     * 只讀取 [url] 開頭最多 [maxBytes] 位元組（HTTP Range），用於讀 MP4 檔頭取得影片解析度。
+     * 伺服器若不支援 Range 而回 200，也只讀前 [maxBytes] 就中斷連線。
+     */
+    fun fetchHead(url: String, maxBytes: Int = 256 * 1024): ByteArray {
+        var u = url
+        repeat(7) {
+            val c = open(u, true, "bytes=0-${maxBytes - 1}")
+            try {
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location") ?: throw HttpStatusException(code)
+                    u = URL(URL(u), loc).toString()
+                    return@repeat
+                }
+                if (code != 200 && code != 206) throw HttpStatusException(code)
+                val out = ByteArrayOutputStream()
+                stream(c).use { inp ->
+                    val buf = ByteArray(32 * 1024)
+                    while (out.size() < maxBytes) {
+                        val n = inp.read(buf, 0, minOf(buf.size, maxBytes - out.size()))
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                    }
+                }
+                return out.toByteArray()
+            } finally {
+                c.disconnect()
+            }
+        }
+        throw IOException("too many redirects")
+    }
 
     /** 下載貼文頁 HTML。 */
     fun fetchHtml(postUrl: String): String {
@@ -203,3 +265,6 @@ object YouTubeClient {
         }
     }
 }
+
+/** Threads 分享短連結無法解析成貼文。 */
+class ShareLinkException : IOException("threads share link")

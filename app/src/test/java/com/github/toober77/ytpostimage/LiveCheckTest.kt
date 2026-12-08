@@ -21,6 +21,11 @@ class LiveCheckTest {
                     println("LIVE IG skippedVideos=${r.skippedVideos} isVideoPost=${r.isVideoPost}")
                     imgs = r.images
                 }
+                is Link.Threads -> {
+                    val r = ThreadsParser.parse(YouTubeClient.fetchThreadsEmbed(link.link), link.link.code ?: "")
+                    println("LIVE Threads targetFound=${r.targetFound}")
+                    imgs = r.media
+                }
             }
             println("LIVE ${link.canonicalUrl} -> ${imgs.size} images")
             for ((i, img) in imgs.withIndex()) {
