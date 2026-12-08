@@ -6,7 +6,11 @@ data class IgLink(val code: String, val kind: String) {
     val embedUrl get() = "https://www.instagram.com/p/$code/embed/captioned/"
 }
 
-/** 解析結果。[images] 只含照片；影片投影片會被略過並計入 [skippedVideos]；整篇是影片／Reels 則 [isVideoPost]＝true。 */
+/**
+ * 解析結果。[images] 依貼文順序包含照片與影片（影片是 v1.4.0 起；影片項目 [PostImage.isVideo]＝true，[PostImage.videoUrl] 為 mp4 網址）。
+ * [skippedVideos]：是影片但 embed 頁沒有給 video_url、無法下載的數量。
+ * [isVideoPost]：整篇是影片／Reels。
+ */
 data class IgResult(val images: List<PostImage>, val skippedVideos: Int, val isVideoPost: Boolean)
 
 /**
@@ -65,12 +69,19 @@ object InstagramParser {
                 var skipped = 0
                 for (e in edges) {
                     val node = MiniJson.obj(MiniJson.obj(e)?.get("node")) ?: continue
-                    if (node["is_video"] == true) { skipped++; continue }
+                    if (node["is_video"] == true) {
+                        val v = videoFromNode(node)
+                        if (v == null) skipped++ else out.add(v)
+                        continue
+                    }
                     imageFromNode(node)?.let { out.add(it) }
                 }
                 return IgResult(out.distinctBy { it.id }, skipped, false)
             }
-            if (media["is_video"] == true) return IgResult(emptyList(), 0, true)
+            if (media["is_video"] == true) {
+                val v = videoFromNode(media)
+                return if (v != null) IgResult(listOf(v), 0, true) else IgResult(emptyList(), 1, true)
+            }
             imageFromNode(media)?.let { return IgResult(listOf(it), 0, false) }
         }
         // contextJSON 為 null（單張照片）或結構不符：讀 <img class="EmbeddedMediaImage">
@@ -149,6 +160,18 @@ object InstagramParser {
                 }?.minByOrNull { num(it["config_width"]) ?: 0.0 }?.get("src") as? String
         }
         return PostImage(id, hostOf(full), full, thumb)
+    }
+
+    /** 影片節點：取 `video_url`（mp4）；封面用同一節點的 display_url／縮圖變體。沒有 video_url 回傳 null。 */
+    private fun videoFromNode(node: Map<String, Any?>): PostImage? {
+        val vu = (node["video_url"] as? String)?.let { htmlUnescape(it) }?.takeIf { it.startsWith("http") } ?: return null
+        val cover = imageFromNode(node)
+            ?: (node["thumbnail_src"] as? String)?.takeIf { it.startsWith("http") }?.let { t ->
+                val id = "ig_" + ((node["id"] as? String) ?: (node["shortcode"] as? String) ?: t.substringBefore('?').substringAfterLast('/'))
+                PostImage(id, hostOf(t), t, null)
+            }
+        val id = cover?.id ?: ("ig_" + ((node["id"] as? String) ?: (node["shortcode"] as? String) ?: vu.substringBefore('?').substringAfterLast('/')))
+        return PostImage(id, cover?.host ?: hostOf(vu), cover?.fullUrl, cover?.thumb, MediaKind.VIDEO, vu)
     }
 
     private val SRC = Regex("""\bsrc="([^"]+)"""")

@@ -1,13 +1,13 @@
 # YTPostImage（YouTube 社群貼文／IG 貼文存圖）
 
-分享或貼上 YouTube 社群貼文連結（**v1.3.0 起另有實驗性的 Instagram 貼文支援**），一鍵把貼文**所有圖片以原尺寸**存到相簿（Pictures/YTPostImage）。不需登入、不需 API key。
+分享或貼上 YouTube 社群貼文連結（**v1.3.0 起另有實驗性的 Instagram 貼文支援，v1.4.0 起 IG 也支援影片／Reels**），一鍵把貼文**所有圖片以原尺寸**存到相簿（Pictures/YTPostImage）；IG 的影片存到「影片/YTPostImage」（Movies/YTPostImage）。不需登入、不需 API key。
 
 ## 需求
 - Android 9（API 28）以上
 - 需要網路連線
 
 ## 安裝
-到 [Releases](https://github.com/toober77/YTPostImage/releases/latest) 下載 `YTPostImage-v1.1.0.apk` 安裝（需允許「安裝不明來源應用程式」）。
+到 [Releases](https://github.com/toober77/YTPostImage/releases/latest) 下載 `YTPostImage-v1.4.0.apk` 安裝（需允許「安裝不明來源應用程式」）。
 
 ## 使用方式
 
@@ -38,11 +38,13 @@
 v1.3.0 起可貼上或從 Instagram 分享 IG 貼文連結，App 會**自動判斷是 YouTube 還是 IG**，後續縮圖、編輯、儲存、重試、自動關閉都和 YouTube 完全相同。
 
 - 支援的連結：`instagram.com/p/<代碼>`、`/reel/<代碼>`、`/tv/<代碼>`、`/<使用者>/p/<代碼>/`，含或不含 `www.`、`m.`，後面的 `?igsh=…` 等參數會自動忽略。
-- 檔名：`ig_<代碼>_<序號>.<副檔名>`（YouTube 仍是 `<貼文ID>_<序號>.<副檔名>`），同樣存到「圖片/YTPostImage」。
-- 輪播貼文（多張）會抓到全部照片，通常是 1440 寬（最大約 2160×2700）的原尺寸；**輪播中的影片會被略過**，並在訊息中標示略過幾個。
-- **Reels／純影片貼文不支援**：IG 只提供封面，會顯示說明訊息而不下載。
+- 檔名：`ig_<代碼>_<序號>.<副檔名>`（YouTube 仍是 `<貼文ID>_<序號>.<副檔名>`），圖片存到「圖片/YTPostImage」，影片存到「影片/YTPostImage」，檔名規則相同（影片副檔名 `.mp4`）。
+- 輪播貼文（多張）會抓到全部照片，通常是 1440 寬（最大約 2160×2700）的原尺寸；**輪播中的影片也會一起抓**（v1.4.0 起），順序與編號和照片一起排。
+- **Reels／純影片貼文（v1.4.0 起支援，實驗性）**：從 embed 頁的 `contextJSON` 取出 `video_url` 下載 mp4。拿到的是 IG 提供的 progressive 版本（影像 H.264＋聲音 AAC 合在同一個檔案），直式 Reels 多半是 720×1280，不是 1080p。只有在頁面中找不到 `video_url` 時才會顯示找不到影片的說明。
+- 影片縮圖使用封面圖並在中央顯示播放圖示，**影片沒有編輯按鈕**（裁切／旋轉只適用圖片）。
+- 影片以**串流方式直接寫入相簿**（不把整檔放進記憶體），下載中會顯示已下載的 MB 數；失敗時不會留下半成品。
 - 私人、已刪除或被 IG 擋下的貼文會顯示「IG 擋下來了，或這篇是私人／已刪除貼文（IG 功能為實驗性）」。
-- 運作方式：讀取公開的 `https://www.instagram.com/p/<代碼>/embed/captioned/` 頁面（User-Agent 為 `YTPostImage/1.3`，不偽裝成瀏覽器或搜尋引擎），輪播從頁面內的 `contextJSON` 取出每張圖的原尺寸網址，單張照片讀 `<img class="EmbeddedMediaImage">`。
+- 運作方式：讀取公開的 `https://www.instagram.com/p/<代碼>/embed/captioned/` 頁面（User-Agent 為 `YTPostImage/1.4`，不偽裝成瀏覽器或搜尋引擎），輪播從頁面內的 `contextJSON` 取出每張圖的原尺寸網址與影片的 `video_url`，單張照片讀 `<img class="EmbeddedMediaImage">`。
 - ⚠️ IG 的圖片網址是**帶簽章、幾天內過期**的，所以抓完請立刻儲存（過期後重新按「貼上並抓圖」即可）。
 - ⚠️ 這是**實驗性**功能：IG 可能隨時改版、限流或封鎖，導致無法使用，之後可能需要更新 App。
 
@@ -66,7 +68,7 @@ Android 10 以上不需要任何儲存權限；Android 9 會在第一次儲存�
 ## 已知限制
 - ⚠️ **這是解析 YouTube 網頁**，不是官方 API。YouTube 改版（頁面結構或圖片網址格式變動）可能讓解析失效，此時 App 會顯示「YouTube 版面已變動導致無法解析」，需要更新 App。
 - 只支援公開貼文；會員專屬、已刪除或私人貼文會顯示找不到。
-- 只存圖片；貼文內的影片、投票不會下載。
+- YouTube 貼文只存圖片；貼文內的影片、投票不會下載。
 - GIF 貼文會存成原始 GIF（檔案可能很大）。
 - 歐盟地區若仍被導到同意頁，會提示先用瀏覽器開啟 YouTube 並同意。
 
@@ -78,10 +80,10 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 ```
 單元測試（`app/src/test`）：
 - `PostParserTest`：網址正規化、用兩份真實貼文 HTML 快照（單張、多張）測圖片擷取、尺寸後綴改寫。
-- `InstagramParserTest`：IG 連結格式、平台判斷、用 4 份真實 embed 頁快照（橫向輪播、直向輪播、單張照片、Reels）測解析，另有合成資料測影片投影片略過與各種跳脫格式。
+- `InstagramParserTest`：IG 連結格式、平台判斷、用真實 embed 頁快照（橫向輪播、直向輪播、單張照片、Reels、單支影片、混合輪播）測解析，另有合成資料測「影片沒有 video_url 時略過」與各種跳脫格式。
 - `EditMathTest`：裁切框／旋轉／比例解析等純數學。
 - `SaveErrorsTest`：儲存失敗原因分類。
-- `UiRobolectricTest`：用 Robolectric（NATIVE 繪圖，無頭環境）檢查主畫面（縮圖保持比例、鉛筆按鈕、點選切換）、編輯後縮圖、編輯器、旋轉＋裁切的實際像素結果、儲存後自動關閉／部分失敗後重試；截圖輸出到 `app/build/screens/`。
+- `UiRobolectricTest`：用 Robolectric（NATIVE 繪圖，無頭環境）檢查主畫面（縮圖保持比例、鉛筆按鈕、點選切換）、編輯後縮圖、編輯器、旋轉＋裁切的實際像素結果、儲存後自動關閉／部分失敗後重試、IG 影片串流存到 Movies/YTPostImage（IS_PENDING、失敗刪除 pending）、混合輪播的影片縮圖（播放圖示、無編輯鈕）；截圖輸出到 `app/build/screens/`。
 連真實 YouTube 的實測（預設略過）：
 ```sh
 YTPOST_LIVE="UgkxruCFoMbuqHeiXLzDnT2c3GPDomU4aju5,Ugkx…" ./gradlew testDebugUnitTest --tests '*LiveCheckTest*' -i
@@ -100,6 +102,7 @@ keyPassword=...
 沒有簽章設定時 release APK 會是未簽章版本。keystore 請勿提交到 repo。
 
 ## 版本
+- **v1.4.0**：IG 支援下載影片（實驗性）：Reels、單支影片貼文、輪播中的影片都會抓出 mp4，存到「影片/YTPostImage」（`ig_<代碼>_<序號>.mp4`）；影片縮圖顯示封面＋播放圖示，沒有編輯鈕；影片以串流寫入，下載中顯示 MB 進度。IG 的 User-Agent 改為 `YTPostImage/1.4`。YouTube 行為不變。
 - **v1.3.1**：全部儲存成功後立刻跳出提示並關閉畫面（不再等 1 秒）；失敗時仍不自動關閉。
 - **v1.3.0**：新增實驗性 Instagram 貼文支援（`/p/`、`/reel/`、`/tv/`，自動判斷平台，檔名 `ig_<代碼>_<序號>`）；輸入框提示改為「YouTube 社群貼文或 IG 貼文」。YouTube 行為與介面不變。
 - **v1.2.0**：縮圖改為兩欄瀑布流並保持原圖比例（`=s1080` 更清楚）；編輯完成後縮圖直接顯示編輯結果；「貼上並抓圖」移到右上；每張縮圖右下角加鉛筆編輯鈕（取消長按）；儲存部分失敗時自動取消已成功的勾選、按鈕變「重試失敗的 N 張」，錯誤訊息改為中文原因。

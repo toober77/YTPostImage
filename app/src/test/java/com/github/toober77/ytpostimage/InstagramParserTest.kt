@@ -119,10 +119,57 @@ class InstagramParserTest {
         assertNotNull(i.thumb)
     }
 
-    @Test fun reelIsVideoPost() {
+    @Test fun reelReturnsVideo() {
         val r = InstagramParser.parse(fixture("ig_DcBx_I1iHZW.html.gz"), InstagramParser.parseLink("https://www.instagram.com/reel/DcBx_I1iHZW/"))
         assertTrue(r.isVideoPost)
-        assertTrue(r.images.isEmpty())
+        assertEquals(1, r.images.size)
+        assertEquals(0, r.skippedVideos)
+        val v = r.images[0]
+        assertTrue(v.isVideo)
+        assertTrue(v.videoUrl!!.startsWith("https://") && v.videoUrl!!.contains(".mp4"))
+        assertFalse(v.videoUrl!!.contains("\\"))
+        // 封面縮圖
+        assertNotNull(v.thumb ?: v.fullUrl)
+        assertTrue((v.thumb ?: v.fullUrl)!!.contains("cdninstagram.com"))
+    }
+
+    @Test fun reelFromTrimmedFixture() {
+        val r = InstagramParser.parse(fixture("ig_DeTUk4sDSp-.html.gz"), InstagramParser.parseLink("https://www.instagram.com/reel/DeTUk4sDSp-/"))
+        assertTrue(r.isVideoPost)
+        assertEquals(listOf(MediaKind.VIDEO), r.images.map { it.kind })
+        assertTrue(r.images[0].videoUrl!!.contains(".mp4"))
+    }
+
+    @Test fun singleFeedVideo() {
+        val r = InstagramParser.parse(fixture("ig_BTJ9-ZND69M.html.gz"), InstagramParser.parseLink("https://www.instagram.com/p/BTJ9-ZND69M/"))
+        assertEquals(1, r.images.size)
+        assertTrue(r.images[0].isVideo)
+        assertTrue(r.images[0].videoUrl!!.contains(".mp4"))
+    }
+
+    @Test fun mixedCarouselKeepsOrderAndNumbering() {
+        // DfxRiPZIXJo：第 1 張是影片，第 2～4 張是照片
+        val r = InstagramParser.parse(fixture("ig_DfxRiPZIXJo.html.gz"), InstagramParser.parseLink("https://www.instagram.com/p/DfxRiPZIXJo/"))
+        assertEquals(4, r.images.size)
+        assertEquals(listOf(MediaKind.VIDEO, MediaKind.IMAGE, MediaKind.IMAGE, MediaKind.IMAGE), r.images.map { it.kind })
+        assertEquals(0, r.skippedVideos)
+        assertFalse(r.isVideoPost)
+        assertTrue(r.images[0].videoUrl!!.contains(".mp4"))
+        assertTrue(r.images.drop(1).all { it.videoUrl == null })
+        // 影片的縮圖用封面（display_url），不是 mp4
+        val cover = r.images[0].thumb ?: r.images[0].fullUrl
+        assertNotNull(cover)
+        assertFalse(cover!!.contains(".mp4"))
+    }
+
+    @Test fun mixedCarouselVideosInterleaved() {
+        // DJF1gBtzyVH：影片、照片、影片、照片、影片
+        val r = InstagramParser.parse(fixture("ig_DJF1gBtzyVH.html.gz"))
+        assertEquals(listOf(MediaKind.VIDEO, MediaKind.IMAGE, MediaKind.VIDEO, MediaKind.IMAGE, MediaKind.VIDEO), r.images.map { it.kind })
+        assertEquals(5, r.images.map { it.id }.toSet().size)
+        // 檔名序號＝貼文中的位置
+        val names = r.images.mapIndexed { i, m -> ImageSaver.fileName("ig_DJF1gBtzyVH", i + 1, if (m.isVideo) "mp4" else "jpg") }
+        assertEquals(listOf("ig_DJF1gBtzyVH_1.mp4", "ig_DJF1gBtzyVH_2.jpg", "ig_DJF1gBtzyVH_3.mp4", "ig_DJF1gBtzyVH_4.jpg", "ig_DJF1gBtzyVH_5.mp4"), names)
     }
 
     @Test fun reelWithoutContextJsonTreatedAsVideo() {
@@ -147,7 +194,8 @@ class InstagramParserTest {
     private fun node(id: String, video: Boolean, w: Int = 1080, h: Int = 1350) =
         """{"node":{"id":"$id","is_video":$video,"dimensions":{"width":$w,"height":$h},"display_url":"https:\/\/x.cdninstagram.com\/v\/$id.jpg?sig=a\u0026e=2%3D","display_resources":[{"src":"https:\/\/x.cdninstagram.com\/v\/${id}_big.jpg","config_width":$w,"config_height":$h},{"src":"https:\/\/x.cdninstagram.com\/v\/${id}_720.jpg","config_width":720,"config_height":${720 * h / w}},{"src":"https:\/\/x.cdninstagram.com\/v\/${id}_sq.jpg","config_width":720,"config_height":720},{"src":"https:\/\/x.cdninstagram.com\/v\/${id}_150.jpg","config_width":150,"config_height":150}]}}"""
 
-    @Test fun videoSlidesSkipped() {
+    @Test fun videoSlideWithoutVideoUrlSkipped() {
+        // 合成資料的影片節點沒有 video_url → 略過並計數
         val html = synthetic(listOf(node("1", false), node("2", true), node("3", false)).joinToString(","))
         val r = InstagramParser.parse(html)
         assertEquals(listOf("ig_1", "ig_3"), r.images.map { it.id })
@@ -159,10 +207,21 @@ class InstagramParserTest {
         assertEquals("https://x.cdninstagram.com/v/1_720.jpg", r.images[0].thumb)
     }
 
-    @Test fun allVideoSlides() {
+    @Test fun allVideoSlidesWithoutVideoUrl() {
         val html = synthetic(listOf(node("1", true), node("2", true)).joinToString(","))
         val r = InstagramParser.parse(html)
         assertTrue(r.images.isEmpty()); assertEquals(2, r.skippedVideos)
+    }
+
+    @Test fun syntheticVideoSlideWithVideoUrlKept() {
+        val vid = ""","video_url":"https:\/\/x.cdninstagram.com\/o1\/v\/2.mp4?sig=b\u0026e=1""""
+        val v2 = node("2", true).replaceFirst(""","is_video":true""", ""","is_video":true$vid""")
+        val html = synthetic(listOf(node("1", false), v2, node("3", false)).joinToString(","))
+        val r = InstagramParser.parse(html)
+        assertEquals(listOf("ig_1", "ig_2", "ig_3"), r.images.map { it.id })
+        assertEquals(listOf(MediaKind.IMAGE, MediaKind.VIDEO, MediaKind.IMAGE), r.images.map { it.kind })
+        assertEquals("https://x.cdninstagram.com/o1/v/2.mp4?sig=b&e=1", r.images[1].videoUrl)
+        assertEquals(0, r.skippedVideos)
     }
 
     @Test fun duplicateChildrenDeduped() {

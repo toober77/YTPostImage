@@ -41,7 +41,11 @@
     <string name="err_edit_load">載入原圖失敗，請返回後再試。</string>
     <string name="badge_edited">已編輯</string>
     <string name="fetching_ig">正在讀取 IG 貼文…（實驗性）</string>
-    <string name="ig_skipped_videos">（已略過 %1$d 個影片）</string>
+    <string name="ig_skipped_videos">（有 %1$d 個影片在 IG 頁面中找不到影片檔，已略過）</string>
     <string name="err_ig_blocked">IG 擋下來了，或這篇是私人／已刪除貼文（IG 功能為實驗性）。</string>
-    <string name="err_ig_video">這是 Reels／影片貼文，IG 只提供封面，無法下載影片，所以不支援（IG 功能為實驗性）。</string>
+    <string name="err_ig_video">這篇 IG 影片貼文在頁面中找不到可下載的影片檔（可能是 IG 版面變動，IG 功能為實驗性）。</string>
+    <string name="saving_bytes_total">（影片 %1$s / %2$s MB）</string>
+    <string name="saving_bytes">（影片 %1$s MB）</string>
+    <string name="saved_videos_only">已儲存 %1$d 個影片到「影片/YTPostImage」</string>
+    <string name="saved_mixed">已儲存 %1$d 張圖片到「圖片/YTPostImage」、%2$d 個影片到「影片/YTPostImage」</string>
 </resources>

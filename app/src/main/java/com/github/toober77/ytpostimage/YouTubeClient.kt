@@ -3,6 +3,7 @@ package com.github.toober77.ytpostimage
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.GZIPInputStream
@@ -31,7 +32,7 @@ object YouTubeClient {
     private const val MAX_IMAGE = 64 * 1024 * 1024
 
     /** IG 一律用非瀏覽器 UA（瀏覽器 UA 只會拿到空殼 JS 頁）；不偽裝成搜尋引擎爬蟲。 */
-    const val IG_USER_AGENT = "YTPostImage/1.3"
+    const val IG_USER_AGENT = "YTPostImage/1.4"
 
     private fun isIgHost(host: String) = host.endsWith("instagram.com") || host.endsWith("cdninstagram.com") || host.endsWith("fbcdn.net")
 
@@ -123,6 +124,65 @@ object YouTubeClient {
         }
         throw last ?: IOException("download failed")
     }
+
+    // ---------------- 影片：串流下載（不整檔放進記憶體）----------------
+
+    /** 串流下載結果。[contentLength] 為伺服器宣告的長度（沒有則 -1）。 */
+    class StreamResult(val contentType: String?, val bytesWritten: Long, val contentLength: Long, val url: String)
+
+    /**
+     * 以串流方式把 [url] 的內容寫進 [out]（固定大小緩衝區），可用於大影片。
+     * 手動跟隨最多 6 次轉址。[onProgress] 會定期收到（已寫入位元組, 總位元組或 -1）。
+     * 若伺服器有給 Content-Length 但實際寫入長度不符（下載中斷），丟出 [IOException]。
+     */
+    fun downloadTo(url: String, out: OutputStream, onProgress: ((Long, Long) -> Unit)? = null): StreamResult {
+        var u = url
+        repeat(7) {
+            val c = open(u, true)
+            try {
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location") ?: throw HttpStatusException(code)
+                    u = URL(URL(u), loc).toString()
+                    if (URL(u).host.startsWith("consent.")) throw ConsentException()
+                    return@repeat
+                }
+                if (code != 200) throw HttpStatusException(code)
+                val ct = c.contentType
+                val total = c.contentLengthLong
+                var written = 0L
+                var lastReport = 0L
+                stream(c).use { inp ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        written += n
+                        if (onProgress != null && written - lastReport >= 256 * 1024) {
+                            lastReport = written
+                            onProgress(written, total)
+                        }
+                    }
+                }
+                out.flush()
+                if (written == 0L) throw IOException("empty")
+                // gzip 傳輸時 Content-Length 是壓縮後長度，不能拿來比對
+                val gzipped = "gzip".equals(c.contentEncoding, true)
+                if (!gzipped && total > 0 && written != total) throw IOException("incomplete download: $written/$total")
+                onProgress?.invoke(written, total)
+                return StreamResult(ct, written, total, u)
+            } finally {
+                c.disconnect()
+            }
+        }
+        throw IOException("too many redirects")
+    }
+
+    /** 檢查檔頭是否為 MP4／MOV（第 4～8 位元組為 `ftyp`）。 */
+    fun looksLikeMp4(head: ByteArray): Boolean =
+        head.size >= 12 && head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() &&
+            head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte()
 
     fun extensionFor(contentType: String?, bytes: ByteArray): String {
         when (contentType?.substringBefore(';')?.trim()?.lowercase()) {

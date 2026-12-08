@@ -264,6 +264,8 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xCC1E1E1E.toInt()); setStroke(dp(1), 0x55FFFFFF) }
             setOnClickListener { openEditor(pos) }
         }
+        /** 影片縮圖中央的播放圖示（只有影片顯示）。 */
+        val play = PlayBadge(ctx).apply { visibility = View.GONE }
 
         init {
             addView(image, LayoutParams(-1, -1))
@@ -271,6 +273,7 @@ class MainActivity : Activity() {
             addView(check, LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.END).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
             addView(badge, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
             addView(edit, LayoutParams(dp(40), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
+            addView(play, LayoutParams(dp(52), dp(52), Gravity.CENTER))
             setOnClickListener { toggle(pos) }
         }
 
@@ -279,7 +282,11 @@ class MainActivity : Activity() {
             check.text = if (on) "✓" else ""
             (check.background as GradientDrawable).setColor(if (on) 0xFFD32F2F.toInt() else 0x99000000.toInt())
             dim.visibility = if (on) View.GONE else View.VISIBLE
-            badge.visibility = if (EditStore.hasEdit(images[pos].id)) View.VISIBLE else View.GONE
+            val video = images[pos].isVideo
+            badge.visibility = if (!video && EditStore.hasEdit(images[pos].id)) View.VISIBLE else View.GONE
+            // 影片：沒有編輯鈕，中央顯示播放圖示
+            edit.visibility = if (video) View.GONE else View.VISIBLE
+            play.visibility = if (video) View.VISIBLE else View.GONE
             val bmp = bitmapFor(pos)
             if (bmp != null) {
                 image.setImageBitmap(bmp)
@@ -459,6 +466,21 @@ class MainActivity : Activity() {
         }
     }
 
+    /** 儲存進度文字；影片下載中若知道總大小，附上「已下載 x / y MB」。 */
+    private fun progressText(n: Int, total: Int, read: Long, totalBytes: Long): String {
+        val base = getString(R.string.saving, n, total)
+        fun mb(b: Long) = "%.1f".format(b / 1048576.0)
+        return if (totalBytes > 0) base + getString(R.string.saving_bytes_total, mb(read), mb(totalBytes))
+        else if (read > 0) base + getString(R.string.saving_bytes, mb(read)) else base
+    }
+
+    /** 全部成功的訊息：依存到的位置說明（圖片→圖片/YTPostImage，影片→影片/YTPostImage）。 */
+    private fun savedMessage(ok: Int, videos: Int): String = when {
+        videos == 0 -> getString(R.string.saved_n, ok)
+        videos == ok -> getString(R.string.saved_videos_only, ok)
+        else -> getString(R.string.saved_mixed, ok - videos, videos)
+    }
+
     private fun reasonText(r: FailReason) = getString(
         when (r) {
             FailReason.NETWORK -> R.string.reason_network
@@ -478,11 +500,32 @@ class MainActivity : Activity() {
             val okIdx = ArrayList<Int>()
             val failed = LinkedHashMap<Int, FailReason>()
             var lowRes = 0
+            var okVideos = 0
             for ((n, i) in picks.withIndex()) {
                 val img = images[i]
                 ui.post { setStatus(getString(R.string.saving, n + 1, picks.size)) }
                 var stage = Stage.DOWNLOAD
                 try {
+                    if (img.isVideo) {
+                        val vu = img.videoUrl ?: throw IOException("no video url")
+                        // 影片：串流直接寫進 MediaStore（不整檔放記憶體）；下載失敗算下載階段，寫入相簿失敗算儲存階段
+                        val phase = intArrayOf(0) // 0＝建立相簿項目，1＝下載中，2＝下載完成（收尾寫入）
+                        try {
+                            ImageSaver.saveVideoStream(this, ImageSaver.fileName(id, i + 1, "mp4")) { out ->
+                                phase[0] = 1
+                                YouTubeClient.downloadTo(vu, out) { read, total ->
+                                    ui.post { if (!isDestroyed) setStatus(progressText(n + 1, picks.size, read, total)) }
+                                }
+                            }
+                        } catch (e: Throwable) {
+                            // 下載途中失敗 → 下載失敗；建立相簿項目失敗，或下載完的內容不是 MP4 → 寫入相簿失敗
+                            stage = if (phase[0] == 1) Stage.DOWNLOAD else Stage.STORAGE
+                            throw e
+                        }
+                        okIdx.add(i)
+                        okVideos++
+                        continue
+                    }
                     val edit = EditStore.getEdit(img.id)
                     var data = if (edit == null) YouTubeClient.downloadImage(img) else EditStore.original(img)
                     if (edit != null) {
@@ -506,7 +549,7 @@ class MainActivity : Activity() {
                 cells.forEach { it.bind() }
                 setBusy(false)
                 if (failed.isEmpty()) {
-                    var msg = getString(R.string.saved_n, okIdx.size)
+                    var msg = savedMessage(okIdx.size, okVideos)
                     if (lowRes > 0) msg += getString(R.string.saved_lowres, lowRes)
                     setStatus(msg)
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -528,11 +571,30 @@ class MainActivity : Activity() {
     private fun openEditor(pos: Int) {
         if (busy || pos !in images.indices) return
         val img = images[pos]
+        if (img.isVideo) return
         @Suppress("DEPRECATION")
         startActivityForResult(
             Intent(this, EditActivity::class.java)
                 .putExtra(EditActivity.EXTRA_ID, img.id).putExtra(EditActivity.EXTRA_HOST, img.host),
             REQ_EDIT
         )
+    }
+}
+
+/** 影片縮圖上的播放圖示：半透明黑圓＋白色三角形。 */
+private class PlayBadge(ctx: Context) : View(ctx) {
+    private val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() }
+    private val fg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val tri = android.graphics.Path()
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val r = minOf(w, h) / 2f
+        canvas.drawCircle(w / 2f, h / 2f, r, bg)
+        tri.reset()
+        tri.moveTo(w * 0.40f, h * 0.30f)
+        tri.lineTo(w * 0.40f, h * 0.70f)
+        tri.lineTo(w * 0.72f, h * 0.50f)
+        tri.close()
+        canvas.drawPath(tri, fg)
     }
 }

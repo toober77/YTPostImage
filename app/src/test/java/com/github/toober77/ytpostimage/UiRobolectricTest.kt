@@ -385,7 +385,25 @@ class UiRobolectricTest {
     // ---------- 儲存流程（含自動關閉）----------
 
     class FakeMedia : android.content.ContentProvider() {
-        companion object { val saved = ArrayList<Pair<String, File>>(); var failInsert = false; val failNames = HashSet<String>() }
+        companion object {
+            val saved = ArrayList<Pair<String, File>>()
+            var failInsert = false
+            val failNames = HashSet<String>()
+            /** 每個項目的中繼資料（集合路徑、MIME、相對路徑、插入時的 IS_PENDING）。 */
+            val collections = ArrayList<String>()
+            val mimes = ArrayList<String?>()
+            val paths = ArrayList<String?>()
+            val pendingAtInsert = ArrayList<Int?>()
+            /** 已發佈（IS_PENDING 改為 0）與已刪除的項目名稱。 */
+            val published = ArrayList<String>()
+            val deleted = ArrayList<String>()
+            fun reset() {
+                saved.forEach { it.second.delete() }
+                saved.clear(); failInsert = false; failNames.clear()
+                collections.clear(); mimes.clear(); paths.clear(); pendingAtInsert.clear(); published.clear(); deleted.clear()
+            }
+            private fun idx(u: android.net.Uri) = u.lastPathSegment!!.toInt() - 1
+        }
         override fun onCreate() = true
         override fun query(u: android.net.Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): android.database.Cursor? = null
         override fun getType(u: android.net.Uri): String? = null
@@ -393,13 +411,26 @@ class UiRobolectricTest {
             if (failInsert || FakeMedia.failNames.contains(v?.getAsString("_display_name"))) return null
             val f = File.createTempFile("saved", ".bin")
             saved.add((v?.getAsString("_display_name") ?: "?") to f)
-            return android.net.Uri.parse("content://media/external/images/media/${saved.size}")
+            collections.add(u.path ?: "")
+            mimes.add(v?.getAsString("mime_type"))
+            paths.add(v?.getAsString("relative_path"))
+            pendingAtInsert.add(v?.getAsInteger("is_pending"))
+            // 回傳與插入相同集合的 uri（images 或 video）
+            return android.net.Uri.withAppendedPath(u, saved.size.toString())
         }
-        override fun delete(u: android.net.Uri, s: String?, a: Array<out String>?) = 0
-        override fun update(u: android.net.Uri, v: android.content.ContentValues?, s: String?, a: Array<out String>?) = 1
+        override fun delete(u: android.net.Uri, s: String?, a: Array<out String>?): Int {
+            val i = idx(u)
+            if (i in saved.indices) { deleted.add(saved[i].first); saved[i].second.delete() }
+            return 1
+        }
+        override fun update(u: android.net.Uri, v: android.content.ContentValues?, s: String?, a: Array<out String>?): Int {
+            val i = idx(u)
+            if (v?.getAsInteger("is_pending") == 0 && i in saved.indices) published.add(saved[i].first)
+            return 1
+        }
         override fun openFile(u: android.net.Uri, mode: String): android.os.ParcelFileDescriptor {
-            val idx = u.lastPathSegment!!.toInt() - 1
-            return android.os.ParcelFileDescriptor.open(saved[idx].second, android.os.ParcelFileDescriptor.MODE_READ_WRITE or android.os.ParcelFileDescriptor.MODE_TRUNCATE)
+            val i = idx(u)
+            return android.os.ParcelFileDescriptor.open(saved[i].second, android.os.ParcelFileDescriptor.MODE_READ_WRITE or android.os.ParcelFileDescriptor.MODE_TRUNCATE)
         }
     }
 
@@ -499,5 +530,158 @@ class UiRobolectricTest {
         btn(ctrl.get(), "⟳").performClick()
         btn(ctrl.get(), "完成").performClick()
         assertNotNull(EditStore.getEdit("ig_9"))
+    }
+
+    // ---------- IG 影片（v1.4.0）----------
+
+    private fun mp4Bytes(size: Int): ByteArray {
+        val b = ByteArray(size)
+        // ftyp box
+        b[0] = 0; b[1] = 0; b[2] = 0; b[3] = 0x18
+        "ftypisom".toByteArray().copyInto(b, 4)
+        for (i in 12 until size) b[i] = (i % 251).toByte()
+        return b
+    }
+
+    @Test fun videoStreamSaveToMoviesWithPending() {
+        FakeMedia.reset()
+        Robolectric.setupContentProvider(FakeMedia::class.java, "media")
+        val data = mp4Bytes(3 * 1024 * 1024 + 123)
+        val srv = TinyHttpServer(mapOf("/v.mp4" to ("video/mp4" to data)))
+        try {
+            val progress = ArrayList<Pair<Long, Long>>()
+            ImageSaver.saveVideoStream(RuntimeEnvironment.getApplication(), "ig_TEST_1.mp4") { out ->
+                YouTubeClient.downloadTo(srv.url("/v.mp4"), out) { r, t -> progress.add(r to t) }
+            }
+            assertEquals(1, FakeMedia.saved.size)
+            assertEquals("ig_TEST_1.mp4", FakeMedia.saved[0].first)
+            assertTrue("video collection: ${FakeMedia.collections}", FakeMedia.collections[0].contains("/video/"))
+            assertEquals("video/mp4", FakeMedia.mimes[0])
+            assertEquals("Movies/YTPostImage", FakeMedia.paths[0])
+            assertEquals(1, FakeMedia.pendingAtInsert[0])
+            assertEquals(listOf("ig_TEST_1.mp4"), FakeMedia.published)
+            assertTrue(FakeMedia.deleted.isEmpty())
+            assertTrue(data.contentEquals(FakeMedia.saved[0].second.readBytes()))
+            assertTrue("progress reported", progress.isNotEmpty())
+            assertEquals(data.size.toLong() to data.size.toLong(), progress.last())
+        } finally { srv.stop() }
+    }
+
+    @Test fun videoStreamFailureDeletesPendingRow() {
+        FakeMedia.reset()
+        Robolectric.setupContentProvider(FakeMedia::class.java, "media")
+        val srv = TinyHttpServer(mapOf("/ok.mp4" to ("video/mp4" to mp4Bytes(1000))))
+        try {
+            // 1) 下載到一半斷線
+            var threw = false
+            try {
+                ImageSaver.saveVideoStream(RuntimeEnvironment.getApplication(), "ig_FAIL_1.mp4") { out ->
+                    out.write(mp4Bytes(5000))
+                    throw java.io.IOException("connection reset")
+                }
+            } catch (e: java.io.IOException) { threw = true }
+            assertTrue(threw)
+            // 2) 下載到的不是 MP4（例如錯誤頁）
+            threw = false
+            try {
+                ImageSaver.saveVideoStream(RuntimeEnvironment.getApplication(), "ig_FAIL_2.mp4") { out ->
+                    out.write("<html>error</html>........".toByteArray())
+                }
+            } catch (e: java.io.IOException) { threw = true }
+            assertTrue(threw)
+            // 3) 404
+            threw = false
+            try {
+                ImageSaver.saveVideoStream(RuntimeEnvironment.getApplication(), "ig_FAIL_3.mp4") { out ->
+                    YouTubeClient.downloadTo(srv.url("/missing.mp4"), out)
+                }
+            } catch (e: HttpStatusException) { threw = true }
+            assertTrue(threw)
+            assertEquals(listOf("ig_FAIL_1.mp4", "ig_FAIL_2.mp4", "ig_FAIL_3.mp4"), FakeMedia.deleted)
+            assertTrue("nothing published", FakeMedia.published.isEmpty())
+        } finally { srv.stop() }
+    }
+
+    @Test fun incompleteDownloadDetected() {
+        // 伺服器宣告長度但提早關閉連線 → downloadTo 要丟例外
+        val srv = TinyHttpServer(mapOf("/short.mp4" to ("video/mp4" to mp4Bytes(100_000))))
+        srv.truncate["/short.mp4"] = 1000
+        try {
+            var threw = false
+            try {
+                YouTubeClient.downloadTo(srv.url("/short.mp4"), java.io.ByteArrayOutputStream())
+            } catch (e: java.io.IOException) { threw = true }
+            assertTrue("incomplete download must fail", threw)
+        } finally { srv.stop() }
+    }
+
+    @Test fun mixedCarouselVideoThumbnailsHavePlayIconNoEditButton() {
+        val coverP = png(solid(720, 575, 0xFF336699.toInt(), "VIDEO"))
+        val coverL = jpeg(solid(1080, 864, 0xFF996633.toInt(), "PHOTO"))
+        val srv = TinyHttpServer(mapOf("/cover.jpg" to ("image/jpeg" to coverP), "/photo.jpg" to ("image/jpeg" to coverL)))
+        try {
+            val parsed = InstagramParser.parse(java.util.zip.GZIPInputStream(javaClass.classLoader!!.getResourceAsStream("ig_DfxRiPZIXJo.html.gz")!!).use { String(it.readBytes(), Charsets.UTF_8) })
+            val imgs = parsed.images.mapIndexed { i, m ->
+                val cover = if (m.isVideo) srv.url("/cover.jpg") else srv.url("/photo.jpg")
+                m.copy(fullUrl = cover, thumb = cover)
+            }
+            assertEquals(MediaKind.VIDEO, imgs[0].kind)
+            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+            a.showImagesForTest(imgs, "ig_DfxRiPZIXJo")
+            repeat(120) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(40) }
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+            val views = allViews(a.window.decorView)
+            val plays = views.filter { it.javaClass.simpleName == "PlayBadge" && it.visibility == View.VISIBLE }
+            assertEquals("one play icon for one video", 1, plays.size)
+            val edits = editButtons(a.window.decorView).filter { it.visibility == View.VISIBLE }
+            assertEquals("edit buttons only on 3 photos", 3, edits.size)
+            // 影片縮圖保持封面比例 575/720
+            assertEquals(575.0 / 720, a.cellAspectForTest(0), 1e-2)
+            assertEquals(1638.0 / 2048, a.cellAspectForTest(1), 1e-2)
+            val dir = File(System.getenv("YTPOST_SHOTS_V140") ?: "/workspace/release/YTPostImage-v1.4.0-screens").apply { mkdirs() }
+            val v = a.window.decorView
+            val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            v.draw(Canvas(bmp))
+            File(dir, "ig_mixed_carousel_video.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            println("SHOT ${File(dir, "ig_mixed_carousel_video.png").absolutePath}")
+        } finally { srv.stop() }
+    }
+
+    private fun saveBtnOf(a: Activity) = allButtons(a.window.decorView).first { it.text.toString().startsWith("儲存") || it.text.toString().startsWith("重試") }
+    private fun waitIdle() {
+        repeat(100) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(30) }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
+    }
+
+    @Test fun mixedCarouselSavesPhotosToPicturesAndVideosToMovies() {
+        FakeMedia.reset()
+        Robolectric.setupContentProvider(FakeMedia::class.java, "media")
+        val video = mp4Bytes(700_000)
+        val photo = jpeg(solid(600, 480, 0xFF447744.toInt(), "P"))
+        val srv = TinyHttpServer(mapOf("/v1.mp4" to ("video/mp4" to video), "/p.jpg" to ("image/jpeg" to photo)))
+        try {
+            val imgs = listOf(
+                PostImage("ig_v1", "127.0.0.1", srv.url("/cover1.jpg"), null, MediaKind.VIDEO, srv.url("/v1.mp4")),
+                PostImage("ig_p2", "127.0.0.1", srv.url("/p.jpg"), null),
+                PostImage("ig_v3", "127.0.0.1", srv.url("/cover3.jpg"), null, MediaKind.VIDEO, srv.url("/v3-missing.mp4")),
+            )
+            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+            a.showImagesForTest(imgs, "ig_MIXED")
+            saveBtnOf(a).performClick(); waitIdle()
+            assertEquals("published items", listOf("ig_MIXED_1.mp4", "ig_MIXED_2.jpg"), FakeMedia.published)
+            assertEquals("failed video's pending row removed", listOf("ig_MIXED_3.mp4"), FakeMedia.deleted)
+            assertEquals(listOf("Movies/YTPostImage", "Pictures/YTPostImage", "Movies/YTPostImage"), FakeMedia.paths)
+            assertEquals(listOf<Int?>(1, 1, 1), FakeMedia.pendingAtInsert)
+            assertTrue("stays open on partial failure", !a.isFinishing)
+            assertEquals("重試失敗的 1 張", saveBtnOf(a).text.toString())
+            val st = allViews(a.window.decorView).filterIsInstance<android.widget.TextView>().map { it.text.toString() }.first { it.contains("失敗") }
+            assertTrue(st, st.contains("下載失敗"))
+            // 重試：第 3 個影片現在可以下載 → 只重試它，成功後自動關閉
+            srv.put("/v3-missing.mp4", "video/mp4", video)
+            saveBtnOf(a).performClick(); waitIdle()
+            assertEquals(listOf("ig_MIXED_1.mp4", "ig_MIXED_2.jpg", "ig_MIXED_3.mp4"), FakeMedia.published)
+            assertEquals("first video downloaded once", 1, srv.hits["/v1.mp4"])
+            assertTrue("auto close after full success", a.isFinishing)
+        } finally { srv.stop() }
     }
 }

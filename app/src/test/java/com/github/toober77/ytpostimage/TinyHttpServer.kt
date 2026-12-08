@@ -1,0 +1,62 @@
+package com.github.toober77.ytpostimage
+
+import java.io.BufferedInputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
+
+/**
+ * 測試用的極簡本機 HTTP 伺服器（只用 java.net，不依賴 jdk.httpserver 模組）。
+ * [routes]：路徑 → (Content-Type, 內容)。[truncate]：路徑 → 實際只送出的位元組數（模擬下載中斷，Content-Length 仍宣告完整長度）。
+ */
+class TinyHttpServer(routes: Map<String, Pair<String, ByteArray>>) {
+    private val routes = ConcurrentHashMap(routes)
+    val truncate = ConcurrentHashMap<String, Int>()
+    private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    val hits = ConcurrentHashMap<String, Int>()
+    @Volatile private var running = true
+
+    init {
+        thread(isDaemon = true) {
+            while (running) {
+                val s = try { server.accept() } catch (_: Exception) { break }
+                thread(isDaemon = true) { handle(s) }
+            }
+        }
+    }
+
+    private fun handle(s: Socket) {
+        s.use { sock ->
+            try {
+                val inp = BufferedInputStream(sock.getInputStream())
+                val sb = StringBuilder()
+                while (true) {
+                    val c = inp.read()
+                    if (c < 0) return
+                    sb.append(c.toChar())
+                    if (sb.endsWith("\r\n\r\n")) break
+                }
+                val path = sb.toString().split(" ")[1].substringBefore('?')
+                hits[path] = (hits[path] ?: 0) + 1
+                val out = sock.getOutputStream()
+                val r = routes[path]
+                if (r == null) {
+                    out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    out.flush(); return
+                }
+                val body = r.second
+                out.write("HTTP/1.1 200 OK\r\nContent-Type: ${r.first}\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                val n = truncate[path] ?: body.size
+                out.write(body, 0, minOf(n, body.size))
+                out.flush()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun url(path: String) = "http://127.0.0.1:${server.localPort}$path"
+    fun put(path: String, contentType: String, body: ByteArray) { routes[path] = contentType to body }
+    fun stop() { running = false; server.close() }
+}

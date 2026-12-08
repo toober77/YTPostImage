@@ -65,3 +65,33 @@ class LiveCheckTest {
         return null
     }
 }
+
+/**
+ * 連真實 IG 的影片實測（v1.4.0）：解析 embed 頁 → 用 App 的串流下載邏輯把影片寫到檔案 → 檢查 MP4 檔頭。
+ * 預設略過；執行方式：`YTPOST_LIVE_IG="https://www.instagram.com/reel/…,…," ./gradlew testDebugUnitTest --tests '*LiveCheckTest*' -i`
+ */
+class LiveIgVideoTest {
+    @Test fun liveIg() {
+        val links = System.getenv("YTPOST_LIVE_IG")
+        assumeTrue(!links.isNullOrBlank())
+        val outDir = java.io.File(System.getenv("YTPOST_LIVE_OUT") ?: "/workspace/ig-video-test/live-v140").apply { mkdirs() }
+        for (raw in links!!.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
+            val link = LinkParser.parse(raw) as? Link.Instagram ?: error("bad IG link $raw")
+            val r = InstagramParser.parse(YouTubeClient.fetchInstagramEmbed(link.link), link.link)
+            println("LIVE IG ${link.canonicalUrl} items=${r.images.size} videos=${r.images.count { it.isVideo }} skippedVideos=${r.skippedVideos} isVideoPost=${r.isVideoPost}")
+            for ((i, m) in r.images.withIndex()) {
+                val name = ImageSaver.fileName(link.filePrefix, i + 1, if (m.isVideo) "mp4" else "jpg")
+                if (m.isVideo) {
+                    val f = java.io.File(outDir, name)
+                    val res = f.outputStream().use { YouTubeClient.downloadTo(m.videoUrl!!, it) }
+                    val head = f.inputStream().use { it.readNBytes(16) }
+                    println("LIVE   #$name VIDEO ${res.contentType} ${res.bytesWritten}B (declared ${res.contentLength}) mp4Header=${YouTubeClient.looksLikeMp4(head)} cover=${(m.thumb ?: m.fullUrl)?.substringBefore('?')?.takeLast(40)}")
+                } else {
+                    val d = YouTubeClient.downloadImage(m)
+                    println("LIVE   #$name IMAGE ${d.contentType} ${d.bytes.size}B")
+                }
+            }
+            Thread.sleep(2000)
+        }
+    }
+}
