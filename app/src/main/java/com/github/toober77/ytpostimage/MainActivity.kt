@@ -397,6 +397,11 @@ class MainActivity : Activity() {
         showImages(imgs)
     }
 
+    /** 測試用：設定狀態列文字。 */
+    internal fun setStatusForTest(msg: String, error: Boolean = false) = setStatus(msg, error)
+    /** 測試用：設定輸入框文字。 */
+    internal fun setInputForTest(text: String) { input.setText(text) }
+
     /** 測試用：顯示一組項目並在背景讀影片解析度。 */
     internal fun showImagesAndProbeForTest(imgs: List<PostImage>, id: String) {
         showImagesForTest(imgs, id)
@@ -475,6 +480,7 @@ class MainActivity : Activity() {
                 when (link) {
                     is Link.Instagram -> R.string.fetching_ig
                     is Link.Threads -> R.string.fetching_threads
+                    is Link.Facebook -> R.string.fetching_fb
                     else -> R.string.fetching
                 }
             )
@@ -486,6 +492,7 @@ class MainActivity : Activity() {
             var shownUrl: String? = null
             // 解析後的平台（Threads 短連結會在這裡換成正式貼文）；錯誤訊息依平台決定
             var platform: Link = link
+            var fbResult: Pair<List<PostImage>?, String?>? = null
             val result: Pair<List<PostImage>?, String?> = try {
                 var lnk: Link = link
                 if (lnk is Link.Threads && lnk.link.isShare) {
@@ -497,7 +504,21 @@ class MainActivity : Activity() {
                     prefix = lnk.filePrefix
                     shownUrl = resolved.canonicalUrl
                 }
-                when (lnk) {
+                if (lnk is Link.Facebook) {
+                    val r = FacebookLoader.load(lnk.link, FacebookClientSource)
+                    prefix = r.filePrefix
+                    fbResult = when (r.failure) {
+                        null -> {
+                            if (r.moreCount > 0) note = getString(R.string.fb_more, r.media.count { !it.isVideo }, r.moreCount)
+                            r.media to null
+                        }
+                        FbFailure.LOGIN_WALL -> null to getString(R.string.err_fb_login)
+                        FbFailure.COPYRIGHT -> null to getString(R.string.err_fb_copyright)
+                        FbFailure.UNAVAILABLE -> null to getString(R.string.err_fb_unavailable)
+                        FbFailure.NO_MEDIA -> null to getString(R.string.err_fb_no_media)
+                    }
+                }
+                fbResult ?: when (lnk) {
                     is Link.YouTube -> {
                         val html = YouTubeClient.fetchHtml(lnk.canonicalUrl)
                         val imgs = PostParser.parseImages(html, lnk.postId)
@@ -515,6 +536,7 @@ class MainActivity : Activity() {
                             else -> null to getString(R.string.err_ig_blocked)
                         }
                     }
+                    is Link.Facebook -> null to getString(R.string.err_fb_no_media) // 不會到這裡（上面已處理）
                     is Link.Threads -> {
                         val tl = lnk.link
                         val html = YouTubeClient.fetchThreadsEmbed(tl)
@@ -535,6 +557,7 @@ class MainActivity : Activity() {
                     platform is Link.Instagram -> null to getString(R.string.err_ig_blocked)
                     platform is Link.Threads && (platform as Link.Threads).link.isShare -> null to getString(R.string.err_threads_share)
                     platform is Link.Threads -> null to getString(R.string.err_threads_unavailable)
+                    platform is Link.Facebook -> null to getString(R.string.err_fb_unavailable)
                     e.code == 404 || e.code == 410 -> null to getString(R.string.err_not_found)
                     else -> null to getString(R.string.err_http, e.code)
                 }
@@ -545,6 +568,7 @@ class MainActivity : Activity() {
                     when (platform) {
                         is Link.Instagram -> R.string.err_ig_blocked
                         is Link.Threads -> R.string.err_threads_parse
+                        is Link.Facebook -> R.string.err_fb_unavailable
                         else -> R.string.err_parse
                     }
                 )

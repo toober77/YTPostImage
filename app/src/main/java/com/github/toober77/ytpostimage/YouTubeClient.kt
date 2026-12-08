@@ -31,11 +31,12 @@ object YouTubeClient {
     private const val MAX_HTML = 12 * 1024 * 1024
     private const val MAX_IMAGE = 64 * 1024 * 1024
 
-    /** IG／Threads 一律用誠實的 App UA（瀏覽器 UA 只會拿到空殼 JS 頁）；不偽裝成搜尋引擎爬蟲。 */
-    const val IG_USER_AGENT = "YTPostImage/1.5"
+    /** IG／Threads／Facebook 一律用誠實的 App UA（FB 對瀏覽器 UA 會回 400）；不偽裝成搜尋引擎爬蟲。 */
+    const val IG_USER_AGENT = "YTPostImage/1.6"
 
     private fun isIgHost(host: String) = host.endsWith("instagram.com") || host.endsWith("cdninstagram.com") || host.endsWith("fbcdn.net") ||
-        host == "threads.com" || host.endsWith(".threads.com") || host == "threads.net" || host.endsWith(".threads.net")
+        host == "threads.com" || host.endsWith(".threads.com") || host == "threads.net" || host.endsWith(".threads.net") ||
+        host == "facebook.com" || host.endsWith(".facebook.com") || host == "fb.watch" || host.endsWith(".fb.watch")
 
     private fun open(url: String, forImage: Boolean, range: String? = null): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -162,6 +163,34 @@ object YouTubeClient {
         throw IOException("too many redirects")
     }
 
+    /**
+     * FB 分享短連結／fb.watch：手動跟隨轉址（最多 [maxRedirects] 次），不下載內容。
+     * 轉到登入頁（`/login`）就停並標記 loginWall；超過上限（fb.watch 的登入轉址迴圈）也視為 loginWall。
+     */
+    fun followFacebookRedirects(url: String, maxRedirects: Int = 5): FbRedirectResult {
+        var u = url
+        var n = 0
+        if (FacebookParser.isLoginUrl(u)) return FbRedirectResult(u, 0, true)
+        while (true) {
+            val c = open(u, false)
+            try {
+                val code = c.responseCode
+                if (code in 300..399) {
+                    val loc = c.getHeaderField("Location") ?: return FbRedirectResult(u, n, false)
+                    val next = URL(URL(u), loc).toString()
+                    n++
+                    if (FacebookParser.isLoginUrl(next)) return FbRedirectResult(next, n, true)
+                    if (n > maxRedirects) return FbRedirectResult(next, n, true)
+                    u = next
+                    continue
+                }
+                return FbRedirectResult(u, n, FacebookParser.isLoginUrl(u))
+            } finally {
+                c.disconnect()
+            }
+        }
+    }
+
     /** 下載貼文頁 HTML。 */
     fun fetchHtml(postUrl: String): String {
         val (c, data) = get(postUrl, false)
@@ -264,6 +293,12 @@ object YouTubeClient {
             else -> "jpg"
         }
     }
+}
+
+/** FB 的網路動作（誠實 UA `YTPostImage/1.6`，不帶 cookie）。 */
+object FacebookClientSource : FacebookSource {
+    override fun followRedirects(url: String, maxRedirects: Int): FbRedirectResult = YouTubeClient.followFacebookRedirects(url, maxRedirects)
+    override fun fetchPage(url: String): String = YouTubeClient.fetchHtml(url)
 }
 
 /** Threads 分享短連結無法解析成貼文。 */

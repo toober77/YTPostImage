@@ -1,13 +1,13 @@
-# YTPostImage（YouTube 社群貼文／IG／Threads 貼文存圖）
+# YTPostImage（YouTube 社群貼文／IG／Threads／FB 貼文存圖）
 
-分享或貼上 YouTube 社群貼文連結（**v1.3.0 起另有實驗性的 Instagram 貼文支援，v1.4.0 起 IG 也支援影片／Reels；v1.5.0 起另有實驗性的 Threads 貼文支援**），一鍵把貼文**所有圖片以原尺寸**存到相簿（Pictures/YTPostImage）；IG 的影片存到「影片/YTPostImage」（Movies/YTPostImage）。不需登入、不需 API key。
+分享或貼上 YouTube 社群貼文連結（**v1.3.0 起另有實驗性的 Instagram 貼文支援，v1.4.0 起 IG 也支援影片／Reels；v1.5.0 起另有實驗性的 Threads 貼文支援；v1.6.0 起另有實驗性的 Facebook 貼文支援**），一鍵把貼文**所有圖片以原尺寸**存到相簿（Pictures/YTPostImage）；IG 的影片存到「影片/YTPostImage」（Movies/YTPostImage）。不需登入、不需 API key。
 
 ## 需求
 - Android 9（API 28）以上
 - 需要網路連線
 
 ## 安裝
-到 [Releases](https://github.com/toober77/YTPostImage/releases/latest) 下載 `YTPostImage-v1.5.1.apk` 安裝（需允許「安裝不明來源應用程式」）。
+到 [Releases](https://github.com/toober77/YTPostImage/releases/latest) 下載 `YTPostImage-v1.6.0.apk` 安裝（需允許「安裝不明來源應用程式」）。
 
 ## 使用方式
 
@@ -44,7 +44,7 @@ v1.3.0 起可貼上或從 Instagram 分享 IG 貼文連結，App 會**自動判�
 - 影片縮圖使用封面圖並在中央顯示播放圖示，**影片沒有編輯按鈕**（裁切／旋轉只適用圖片）。
 - 影片以**串流方式直接寫入相簿**（不把整檔放進記憶體），下載中會顯示已下載的 MB 數；失敗時不會留下半成品。
 - 私人、已刪除或被 IG 擋下的貼文會顯示「IG 擋下來了，或這篇是私人／已刪除貼文（IG 功能為實驗性）」。
-- 運作方式：讀取公開的 `https://www.instagram.com/p/<代碼>/embed/captioned/` 頁面（User-Agent 為 `YTPostImage/1.5`，不偽裝成瀏覽器或搜尋引擎），輪播從頁面內的 `contextJSON` 取出每張圖的原尺寸網址與影片的 `video_url`，單張照片讀 `<img class="EmbeddedMediaImage">`。
+- 運作方式：讀取公開的 `https://www.instagram.com/p/<代碼>/embed/captioned/` 頁面（User-Agent 為 `YTPostImage/1.6`，不偽裝成瀏覽器或搜尋引擎），輪播從頁面內的 `contextJSON` 取出每張圖的原尺寸網址與影片的 `video_url`，單張照片讀 `<img class="EmbeddedMediaImage">`。
 - ⚠️ IG 的圖片網址是**帶簽章、幾天內過期**的，所以抓完請立刻儲存（過期後重新按「貼上並抓圖」即可）。
 - ⚠️ 這是**實驗性**功能：IG 可能隨時改版、限流或封鎖，導致無法使用，之後可能需要更新 App。
 
@@ -53,13 +53,36 @@ v1.3.0 起可貼上或從 Instagram 分享 IG 貼文連結，App 會**自動判�
 v1.5.0 起可貼上或從 Threads app 分享 Threads 貼文連結，App 會自動判斷是 YouTube、IG 還是 Threads；縮圖、選取、儲存、重試、自動關閉都相同。
 
 - 支援的連結：`threads.com/@使用者/post/<代碼>`、`threads.net/@使用者/post/<代碼>`（後面可接標題 slug、`?xmt=…` 等參數，會自動忽略）、`threads.com/t/<代碼>`，以及 Threads app「分享 → 複製連結」產生的短連結 `threads.com/share/<token>`（會先跟隨轉址找到正式貼文；失敗時提示改用貼文本身的連結）。
-- 運作方式：讀取公開的官方 embed 頁 `https://www.threads.com/@x/post/<代碼>/embed`（User-Agent 為 `YTPostImage/1.5`，不需登入、不偽裝成瀏覽器或爬蟲）。
+- 運作方式：讀取公開的官方 embed 頁 `https://www.threads.com/@x/post/<代碼>/embed`（User-Agent 為 `YTPostImage/1.6`，不需登入、不偽裝成瀏覽器或爬蟲）。
 - **只抓這則貼文本身的媒體**：如果連結是「回覆」或串文的續篇，embed 頁會把上方的原貼文／前一篇一起顯示；App 只取目標貼文那一塊，不會抓上方貼文的圖。引用的貼文（quote）也不會抓。
 - 圖片存到「圖片/YTPostImage」，影片存到「影片/YTPostImage」，檔名 `th_<代碼>_<序號>.<副檔名>`，順序與編號依貼文中的排列（圖影混合輪播也照順序）。
 - 目標貼文沒有圖片或影片（例如純文字回覆）時顯示「這則 Threads 貼文沒有圖片或影片」。
 - ⚠️ embed 頁提供的影片畫質不一定是最高畫質（實測有 360p、720p 等）；縮圖左下角的解析度徽章會顯示實際會存下來的影片畫質。
 - ⚠️ 圖片／影片網址帶簽章、會過期（影片約 1～4 天），抓完請立刻儲存。
 - ⚠️ 這是**實驗性**功能：Threads 改版可能讓解析失效。
+
+## Facebook 貼文（實驗性，v1.6.0）
+
+可貼上或從 Facebook app 分享 FB 貼文／影片連結，App 會自動判斷是 YouTube、IG、Threads 還是 FB；縮圖、選取、儲存、重試、自動關閉、影片播放按鈕、第一幀縮圖、解析度徽章都沿用原本的流程。
+
+- 支援的連結：
+  - 貼文：`facebook.com/<專頁>/posts/<id>`、`/<專頁>/posts/<文字slug>/<id>`（會自動去掉 slug）、pfbid 形式 `…/posts/pfbid0…`
+  - 影片：`/<專頁>/videos/…/<id>`、`/reel/<id>`、`/watch/?v=<id>`
+  - 相片：`/photo/?fbid=<id>`、`/photo.php?fbid=<id>`、`/<專頁>/photos/…/<id>`（透過 embed 找到所屬貼文，存的是那則貼文的圖片）
+  - `permalink.php?story_fbid=…`、`story.php?story_fbid=…`
+  - FB app 的分享短連結 `facebook.com/share/p|v|r/<token>` 與 `fb.watch/<token>`：先跟隨轉址（最多 5 次）；轉到登入頁或超過上限（fb.watch 未登入是登入轉址迴圈）時顯示「這個 FB 連結需要登入或不是公開貼文，無法抓取。」
+  - `m.facebook.com`、`web.facebook.com`、`mbasic.facebook.com` 會改成 `www.facebook.com` 再試（m. 版未登入會被導到登入頁）。
+- 運作方式：讀取官方 embed `https://www.facebook.com/plugins/post.php?href=<網址>`（User-Agent 為 `YTPostImage/1.6`，不需登入、不帶 cookie、不用 GraphQL、不偽裝成瀏覽器或爬蟲）。
+  - 多圖：embed 內 ld+json 的 ImageObject，依順序；這是約 960 短邊的版本。
+  - 單張／第 1 張原尺寸：再讀貼文頁的 `og:image`，只拿掉 `ctp` 參數（通常是長邊 2048）。多圖時，只有 og:image 與 embed 第 1 張是同一個圖片檔（檔名相同）才用它取代第 1 張；其他張維持 embed 的 960。
+  - 影片：embed 內的 `hd_src`（progressive mp4，含聲音；沒有時用 `sd_src`）。FB embed 的 hd 最多 720p。
+  - 數字貼文 ID 取自 embed 內的 `S:_I<專頁>:<貼文>`（pfbid、相片連結也因此能得到數字 ID）。
+- 貼文超過 5 張時，embed 最多只列 5 張；embed 畫面上的「+N」／「還有 N 張」會被讀出來，狀態列加上「（FB 只提供前 5 張，其餘 N 張無法取得）」。
+- 檔名 `fb_<id>_<序號>.<副檔名>`：圖片貼文用數字貼文 ID，影片／Reel 用影片 ID。圖片存到「圖片/YTPostImage」，影片存到「影片/YTPostImage」。
+- 部分影片因版權無法嵌入，顯示「這段 FB 影片因版權限制無法嵌入，無法下載」。
+- ⚠️ 相片連結（`photo/?fbid=`）會存它所屬貼文的圖片：如果那是多圖貼文，會列出該貼文可取得的所有圖片，不只那一張。
+- ⚠️ 圖片／影片網址帶簽章、會過期（約 4～5 天），抓完請立刻儲存。
+- ⚠️ 只支援公開貼文；私人、好友限定、社團貼文無法抓取。這是**實驗性**功能：FB 改版可能讓解析失效。
 
 ## 影片解析度徽章（v1.5.0）
 
@@ -106,6 +129,7 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 單元測試（`app/src/test`）：
 - `PostParserTest`：網址正規化、用兩份真實貼文 HTML 快照（單張、多張）測圖片擷取、尺寸後綴改寫。
 - `InstagramParserTest`：IG 連結格式、平台判斷、用真實 embed 頁快照（橫向輪播、直向輪播、單張照片、Reels、單支影片、混合輪播）測解析，另有合成資料測「影片沒有 video_url 時略過」與各種跳脫格式。
+- `FacebookParserTest`／`FacebookRedirectTest`：FB 連結格式（含 slug 去除、m./web. 正規化、分享短連結、fb.watch）、用真實 embed／貼文頁快照測單張、多圖（5 張、7 張只列 5 張）、影片、Reel、版權無法嵌入、貼文無法取得、相片→所屬貼文、pfbid→數字 ID；本機伺服器測轉址跟隨、登入牆與轉址上限。
 - `EditMathTest`：裁切框／旋轉／比例解析等純數學。
 - `SaveErrorsTest`：儲存失敗原因分類。
 - `UiRobolectricTest`：用 Robolectric（NATIVE 繪圖，無頭環境）檢查主畫面（縮圖保持比例、鉛筆按鈕、點選切換）、編輯後縮圖、編輯器、旋轉＋裁切的實際像素結果、儲存後自動關閉／部分失敗後重試、IG 影片串流存到 Movies/YTPostImage（IS_PENDING、失敗刪除 pending）、混合輪播的影片縮圖（播放圖示、無編輯鈕）；截圖輸出到 `app/build/screens/`。
@@ -127,6 +151,7 @@ keyPassword=...
 沒有簽章設定時 release APK 會是未簽章版本。keystore 請勿提交到 repo。
 
 ## 版本
+- **v1.6.0**：新增實驗性 Facebook 貼文支援（圖片＋影片／Reels；`facebook.com` 的貼文、影片、Reel、watch、相片、permalink／story、app 分享短連結 `/share/p|v|r/`、`fb.watch`；`m.`／`web.` 轉成 `www.`）。多圖取官方 embed 的 ld+json（最多 5 張，超過時提示其餘張數），單張與多圖第 1 張改用貼文頁 og:image（去掉 `ctp`）的原尺寸；影片用 embed 的 `hd_src`。檔名 `fb_<id>_<序號>`。IG／Threads／FB 的 User-Agent 統一為 `YTPostImage/1.6`。YouTube、IG、Threads 行為不變。
 - **v1.5.1**：影片縮圖中央的播放按鈕改為可點，開啟 App 內預覽播放器（播放／暫停、進度條、關閉；載入中轉圈；失敗顯示中文錯誤），點播放不會切換選取。Threads 影片（以及沒有封面的 IG 影片）在背景擷取第一幀當縮圖。其他行為不變。
 - **v1.5.0**：新增實驗性 Threads 貼文支援（圖片＋影片；`threads.com`／`threads.net` 的 `/@使用者/post/<代碼>`、`/t/<代碼>`、app 分享短連結 `/share/<token>`；只取目標貼文、不抓上方貼文或引用貼文的媒體；檔名 `th_<代碼>_<序號>`）。IG 與 Threads 的影片縮圖左下角顯示解析度徽章（例如「720p」，從實際影片檔頭讀取）。「找到 N 張」在含影片時改為「找到 N 張圖片、M 個影片」／「找到 M 個影片」。IG／Threads 的 User-Agent 改為 `YTPostImage/1.5`。YouTube 行為不變。
 - **v1.4.0**：IG 支援下載影片（實驗性）：Reels、單支影片貼文、輪播中的影片都會抓出 mp4，存到「影片/YTPostImage」（`ig_<代碼>_<序號>.mp4`）；影片縮圖顯示封面＋播放圖示，沒有編輯鈕；影片以串流寫入，下載中顯示 MB 進度。IG 的 User-Agent 改為 `YTPostImage/1.4`。YouTube 行為不變。

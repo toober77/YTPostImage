@@ -26,6 +26,7 @@ class LiveCheckTest {
                     println("LIVE Threads targetFound=${r.targetFound}")
                     imgs = r.media
                 }
+                is Link.Facebook -> imgs = FacebookLoader.load(link.link, FacebookClientSource).media
             }
             println("LIVE ${link.canonicalUrl} -> ${imgs.size} images")
             for ((i, img) in imgs.withIndex()) {

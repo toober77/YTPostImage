@@ -353,6 +353,7 @@ class UiRobolectricTest {
                 is Link.YouTube -> PostParser.parseImages(YouTubeClient.fetchHtml(link.canonicalUrl), link.postId)
                 is Link.Instagram -> InstagramParser.parse(YouTubeClient.fetchInstagramEmbed(link.link), link.link).images
                 is Link.Threads -> ThreadsParser.parse(YouTubeClient.fetchThreadsEmbed(link.link), link.link.code ?: "").media
+                is Link.Facebook -> FacebookLoader.load(link.link, FacebookClientSource).media
             }
             val ctrl = Robolectric.buildActivity(MainActivity::class.java).setup()
             val a = ctrl.get()
@@ -850,4 +851,55 @@ class UiRobolectricTest {
         assertTrue(texts.contains("✕"))
     }
 
+
+    // ---------- v1.6.0：Facebook（實驗性） ----------
+    private class FbFixtures(val map: Map<String, String>) : FacebookSource {
+        override fun followRedirects(url: String, maxRedirects: Int) = FbRedirectResult(url, 0, false)
+        override fun fetchPage(url: String): String = map[url] ?: throw java.io.IOException("no fixture $url")
+    }
+
+    private fun fbEmbed(href: String) = FacebookParser.embedUrl(FacebookLink(href, FbKind.POST, null))
+
+    @Test fun facebookMultiPhotoScreenshot() {
+        val href = "https://www.facebook.com/61597486700923/posts/122093211663582890/"
+        val src = FbFixtures(mapOf(
+            fbEmbed(href) to String(gz("fb_embed_multi7_david.html.gz"), Charsets.UTF_8),
+            "https://www.facebook.com/61597486700923/posts/122093211663582890/" to String(gz("fb_page_multi7_david.html.gz"), Charsets.UTF_8),
+        ))
+        val r = FacebookLoader.load(FacebookParser.parseLink(href)!!, src)
+        assertEquals(5, r.media.size)
+        assertEquals("fb_122093211663582890", r.filePrefix)
+        assertEquals(2, r.moreCount)
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        for ((i, m) in r.media.withIndex()) {
+            val f = "/workspace/fb-v16/live-check/fb_122093211663582890_${i + 1}.jpg"
+            BitmapFactory.decodeFile(f)?.let { a.seedThumb(m, it) }
+        }
+        a.showImagesForTest(r.media, r.filePrefix)
+        a.setInputForTest(href)
+        val pics = r.media.count { !it.isVideo }
+        a.setStatusForTest(a.getString(R.string.found_n, r.media.size) + a.getString(R.string.fb_more, pics, r.moreCount))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        val dir = File(System.getenv("YTPOST_SHOTS_V160") ?: "/workspace/release/YTPostImage-v1.6.0-screens").apply { mkdirs() }
+        shotTo(a.window.decorView, dir, "fb_multi_photo_7_shows_5.png")
+    }
+
+    @Test fun facebookVideoScreenshotWithBadgeAndPlayButton() {
+        val href = "https://www.facebook.com/NASA/videos/2144422086394464/"
+        val src = FbFixtures(mapOf(fbEmbed(href) to String(gz("fb_embed_video_nasa.html.gz"), Charsets.UTF_8)))
+        val r = FacebookLoader.load(FacebookParser.parseLink(href)!!, src)
+        assertEquals(1, r.media.size)
+        assertTrue(r.media[0].isVideo)
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val frame = BitmapFactory.decodeFile("/workspace/fb-v16/frames/nasa_artemis_first_frame.jpg")
+        if (frame != null) a.seedThumb(r.media[0], frame)
+        a.showImagesForTest(r.media, r.filePrefix)
+        a.setInputForTest("https://www.facebook.com/NASA/videos/artemis-ii-moon-mission-complete/2144422086394464/")
+        a.seedVideoLabel(r.media[0].videoUrl!!, "720p")
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        assertEquals("720p", a.videoBadgeForTest(0))
+        assertEquals(View.VISIBLE, a.playButtonForTest(0)!!.visibility)
+        val dir = File(System.getenv("YTPOST_SHOTS_V160") ?: "/workspace/release/YTPostImage-v1.6.0-screens").apply { mkdirs() }
+        shotTo(a.window.decorView, dir, "fb_video_720p_badge.png")
+    }
 }

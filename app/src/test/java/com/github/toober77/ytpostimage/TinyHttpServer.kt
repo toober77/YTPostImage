@@ -14,6 +14,8 @@ import kotlin.concurrent.thread
 class TinyHttpServer(routes: Map<String, Pair<String, ByteArray>>) {
     private val routes = ConcurrentHashMap(routes)
     val truncate = ConcurrentHashMap<String, Int>()
+    /** 路徑 → 轉址目標（回 302 + Location）。 */
+    val redirects = ConcurrentHashMap<String, String>()
     private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val hits = ConcurrentHashMap<String, Int>()
     @Volatile private var running = true
@@ -42,6 +44,11 @@ class TinyHttpServer(routes: Map<String, Pair<String, ByteArray>>) {
                 val rangeMax = Regex("""(?im)^Range:\s*bytes=0-(\d+)""").find(sb.toString())?.groupValues?.get(1)?.toIntOrNull()
                 hits[path] = (hits[path] ?: 0) + 1
                 val out = sock.getOutputStream()
+                val red = redirects[path]
+                if (red != null) {
+                    out.write("HTTP/1.1 302 Found\r\nLocation: $red\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                    out.flush(); return
+                }
                 val r = routes[path]
                 if (r == null) {
                     out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())

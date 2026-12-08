@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">YTPostImage</string>
-    <string name="input_hint">貼上 YouTube 社群貼文、IG 或 Threads 貼文連結</string>
+    <string name="input_hint">貼上 YouTube 社群貼文、IG、Threads 或 FB 貼文連結</string>
     <string name="paste_and_fetch">貼上並抓圖</string>
-    <string name="hint_idle">複製連結後按右側按鈕，或從 YouTube／Instagram／Threads 分享過來（IG、Threads 為實驗性）。</string>
+    <string name="hint_idle">複製連結後按右側按鈕，或從 YouTube／Instagram／Threads／Facebook 分享過來（IG、Threads、FB 為實驗性）。</string>
     <string name="fetching">正在讀取貼文…</string>
     <string name="found_n">找到 %1$d 張。點圖選取，點右下角鉛筆可裁切／旋轉。</string>
     <string name="found_videos">找到 %1$d 個影片</string>
@@ -29,7 +29,7 @@
     <string name="reason_memory">記憶體不足</string>
     <string name="reason_edit">套用編輯失敗</string>
     <string name="reason_storage">寫入相簿失敗</string>
-    <string name="err_invalid_link">這不是有效的貼文連結。請貼上 YouTube 社群貼文（youtube.com/post/Ugk…）、IG 貼文或 Threads 貼文的連結。</string>
+    <string name="err_invalid_link">這不是有效的貼文連結。請貼上 YouTube 社群貼文（youtube.com/post/Ugk…）、IG、Threads 或 FB 貼文的連結。</string>
     <string name="err_clipboard_empty">剪貼簿是空的，請先複製貼文連結。</string>
     <string name="err_network">網路連線失敗，請檢查網路後再試一次。</string>
     <string name="err_not_found">找不到這則貼文（可能已刪除、非公開，或連結不正確）。</string>
@@ -61,4 +61,10 @@
     <string name="player_play_pause">播放／暫停</string>
     <string name="play_video">播放影片</string>
     <string name="player_loading">載入影片中…</string>
+    <string name="fetching_fb">正在讀取 FB 貼文…（實驗性）</string>
+    <string name="fb_more">（FB 只提供前 %1$d 張，其餘 %2$d 張無法取得）</string>
+    <string name="err_fb_login">這個 FB 連結需要登入或不是公開貼文，無法抓取。</string>
+    <string name="err_fb_copyright">這段 FB 影片因版權限制無法嵌入，無法下載（FB 功能為實驗性）。</string>
+    <string name="err_fb_unavailable">找不到這則 FB 貼文（可能已刪除、非公開，或 FB 版面已變動；FB 功能為實驗性）。</string>
+    <string name="err_fb_no_media">這則 FB 貼文沒有可下載的圖片或影片（可能是純文字、連結預覽或 FB 版面已變動；FB 功能為實驗性）。</string>
 </resources>
