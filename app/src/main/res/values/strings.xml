@@ -56,4 +56,9 @@
     <string name="saving_bytes">（影片 %1$s MB）</string>
     <string name="saved_videos_only">已儲存 %1$d 個影片到「影片/YTPostImage」</string>
     <string name="saved_mixed">已儲存 %1$d 張圖片到「圖片/YTPostImage」、%2$d 個影片到「影片/YTPostImage」</string>
+    <string name="player_error">無法播放這部影片（網址可能已過期，請回到上一頁重新抓取）。</string>
+    <string name="player_close">關閉</string>
+    <string name="player_play_pause">播放／暫停</string>
+    <string name="play_video">播放影片</string>
+    <string name="player_loading">載入影片中…</string>
 </resources>

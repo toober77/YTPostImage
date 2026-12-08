@@ -14,8 +14,8 @@ android {
         applicationId = "com.github.toober77.ytpostimage"
         minSdk = 28
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.5.0"
+        versionCode = 8
+        versionName = "1.5.1"
     }
     signingConfigs {
         create("release") {

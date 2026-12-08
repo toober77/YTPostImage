@@ -19,6 +19,8 @@ data class PostImage(
     val videoUrl: String? = null,
 ) {
     val isVideo: Boolean get() = kind == MediaKind.VIDEO
+    /** 有沒有封面圖網址（Threads 影片沒有；IG 影片通常有 display_url）。 */
+    val hasCover: Boolean get() = thumb != null || fullUrl != null
     /** 縮圖網址（用於預覽格狀清單）。 */
     val thumbUrl: String get() = thumb ?: fullUrl ?: "https://$host/$id=s1080"
     /** 原尺寸（未裁切）網址，優先使用。 */

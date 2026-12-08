@@ -89,6 +89,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         io.shutdownNow()
+        framePool.shutdownNow()
     }
 
     override fun onResume() {
@@ -236,8 +237,14 @@ class MainActivity : Activity() {
     }
 
     /** 目前該顯示的縮圖：有編輯結果就用編輯後的，否則是原圖縮圖。 */
-    private fun bitmapFor(pos: Int): Bitmap? =
-        EditStore.getEditedThumb(images[pos].id) ?: thumbCache.get(images[pos].thumbUrl)
+    private fun bitmapFor(pos: Int): Bitmap? {
+        val img = images[pos]
+        if (img.isVideo) {
+            if (img.hasCover) thumbCache.get(img.thumbUrl)?.let { return it }
+            return img.videoUrl?.let { thumbCache.get(frameKey(it)) }
+        }
+        return EditStore.getEditedThumb(img.id) ?: thumbCache.get(img.thumbUrl)
+    }
 
     /** 測試用：塞入縮圖快取（不經網路）。 */
     internal fun seedThumb(img: PostImage, bmp: Bitmap) { thumbCache.put(img.thumbUrl, bmp) }
@@ -268,8 +275,17 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xCC1E1E1E.toInt()); setStroke(dp(1), 0x55FFFFFF) }
             setOnClickListener { openEditor(pos) }
         }
-        /** 影片縮圖中央的播放圖示（只有影片顯示）。 */
-        val play = PlayBadge(ctx).apply { visibility = View.GONE }
+        /**
+         * 影片縮圖中央的播放按鈕（只有影片顯示）。可點：開啟 App 內預覽播放器，且不會切換選取。
+         * 觸控範圍 64dp（圖示圓 52dp）。
+         */
+        val play = PlayBadge(ctx).apply {
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.play_video)
+            setOnClickListener { openPlayer(pos) }
+        }
         /** 影片解析度徽章（左下角，例如「720p」）；只在影片且已知解析度時顯示。 */
         val resBadge = TextView(ctx).apply {
             textSize = 11f
@@ -286,7 +302,7 @@ class MainActivity : Activity() {
             addView(check, LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.END).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
             addView(badge, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
             addView(edit, LayoutParams(dp(40), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
-            addView(play, LayoutParams(dp(52), dp(52), Gravity.CENTER))
+            addView(play, LayoutParams(dp(64), dp(64), Gravity.CENTER))
             addView(resBadge, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
             setOnClickListener { toggle(pos) }
         }
@@ -314,7 +330,9 @@ class MainActivity : Activity() {
 
         fun loadThumb() {
             val img = images[pos]
+            if (img.isVideo && !img.hasCover) { loadFirstFrame(img); return }
             val url = img.thumbUrl
+            if (img.isVideo) { loadVideoCover(img, url); return }
             if (thumbCache.get(url) != null) { bind(); return }
             val targetW = resources.displayMetrics.widthPixels / 2
             io.execute {
@@ -329,6 +347,28 @@ class MainActivity : Activity() {
                     thumbCache.put(url, bmp)
                     ui.post { if (!isDestroyed && cells.getOrNull(pos) === this) { bind(); scheduleRelayout() } }
                 } catch (_: Throwable) {
+                }
+            }
+        }
+
+        /** IG 影片封面：下載失敗時改抓影片第一幀。 */
+        private fun loadVideoCover(img: PostImage, url: String) {
+            if (thumbCache.get(url) != null) { bind(); return }
+            val targetW = resources.displayMetrics.widthPixels / 2
+            io.execute {
+                val bmp = try {
+                    val data = YouTubeClient.downloadBytes(url)
+                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(data, 0, data.size, o)
+                    var sample = 1
+                    while (o.outWidth / (sample * 2) >= targetW) sample *= 2
+                    BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                } catch (_: Throwable) { null }
+                if (bmp != null) {
+                    thumbCache.put(url, bmp)
+                    ui.post { if (!isDestroyed && cells.getOrNull(pos) === this) { bind(); scheduleRelayout() } }
+                } else {
+                    loadFirstFrame(img)
                 }
             }
         }
@@ -368,6 +408,15 @@ class MainActivity : Activity() {
     /** 測試用：第 pos 格的影片解析度徽章文字；沒顯示回傳 null。 */
     internal fun videoBadgeForTest(pos: Int): String? =
         cells.getOrNull(pos)?.resBadge?.takeIf { it.visibility == View.VISIBLE }?.text?.toString()
+
+    /** 測試用：第 pos 格的播放按鈕。 */
+    internal fun playButtonForTest(pos: Int): View? = cells.getOrNull(pos)?.play
+    /** 測試用：第 pos 格是否被勾選。 */
+    internal fun isSelectedForTest(pos: Int) = selected.getOrElse(pos) { false }
+    /** 測試用：第 pos 格目前顯示的縮圖。 */
+    internal fun cellImageForTest(pos: Int): Bitmap? = bitmapFor(pos)
+    /** 測試用：觸發第 pos 格載入縮圖。 */
+    internal fun loadThumbForTest(pos: Int) { cells[pos].loadThumb() }
 
     internal fun cellAspectForTest(pos: Int) = cells[pos].aspect
     internal fun cellBitmapForTest(pos: Int): Bitmap? = bitmapFor(pos)
@@ -694,6 +743,50 @@ class MainActivity : Activity() {
 
     // ---------------- 編輯 ----------------
 
+    /** 開啟 App 內影片預覽播放器（不影響選取狀態）。 */
+    private fun openPlayer(pos: Int) {
+        val img = images.getOrNull(pos) ?: return
+        val vu = img.videoUrl ?: return
+        if (!img.isVideo) return
+        startActivity(Intent(this, VideoPlayerActivity::class.java).putExtra(VideoPlayerActivity.EXTRA_URL, vu))
+    }
+
+    // ---------------- 影片第一幀縮圖 ----------------
+
+    /** 測試可替換的第一幀來源。 */
+    internal var frameProvider: FrameProvider = RetrieverFrameProvider
+    /** 同時最多 2 個第一幀擷取。 */
+    private val framePool = Executors.newFixedThreadPool(2)
+    private val frameInFlight = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    private fun frameKey(videoUrl: String) = "frame:$videoUrl"
+
+    private fun loadFirstFrame(img: PostImage) {
+        val vu = img.videoUrl ?: return
+        val key = frameKey(vu)
+        if (thumbCache.get(key) != null) { cells.forEach { if (images.getOrNull(it.pos) === img) it.bind() }; return }
+        if (!frameInFlight.add(key)) return
+        val gen = loadGen
+        val maxSide = (resources.displayMetrics.widthPixels / 2).coerceAtLeast(240)
+        try {
+            framePool.execute {
+                val bmp = try { frameProvider.firstFrame(vu, maxSide) } catch (_: Throwable) { null }
+                frameInFlight.remove(key)
+                if (bmp != null) {
+                    thumbCache.put(key, bmp)
+                    ui.post {
+                        if (!isDestroyed && gen == loadGen) {
+                            cells.forEach { c -> if (images.getOrNull(c.pos)?.videoUrl == vu) c.bind() }
+                            scheduleRelayout()
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            frameInFlight.remove(key)
+        }
+    }
+
     private fun openEditor(pos: Int) {
         if (busy || pos !in images.indices) return
         val img = images[pos]
@@ -714,12 +807,13 @@ private class PlayBadge(ctx: Context) : View(ctx) {
     private val tri = android.graphics.Path()
     override fun onDraw(canvas: android.graphics.Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        val r = minOf(w, h) / 2f
+        // 圖示圓維持 52dp，外圈是透明的觸控範圍（整個 view 64dp）
+        val r = minOf(minOf(w, h) / 2f, 26f * resources.displayMetrics.density)
         canvas.drawCircle(w / 2f, h / 2f, r, bg)
         tri.reset()
-        tri.moveTo(w * 0.40f, h * 0.30f)
-        tri.lineTo(w * 0.40f, h * 0.70f)
-        tri.lineTo(w * 0.72f, h * 0.50f)
+        tri.moveTo(w / 2f - r * 0.20f, h / 2f - r * 0.40f)
+        tri.lineTo(w / 2f - r * 0.20f, h / 2f + r * 0.40f)
+        tri.lineTo(w / 2f + r * 0.44f, h / 2f)
         tri.close()
         canvas.drawPath(tri, fg)
     }

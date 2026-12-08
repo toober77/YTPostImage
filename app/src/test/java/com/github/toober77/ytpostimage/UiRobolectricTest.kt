@@ -729,4 +729,125 @@ class UiRobolectricTest {
         } finally { srv.stop() }
     }
 
+
+    // ---------- v1.5.1：播放按鈕開啟播放器、第一幀縮圖 ----------
+    private fun shotTo(v: View, dir: File, name: String) {
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(bmp))
+        File(dir, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("SHOT ${File(dir, name).absolutePath}")
+    }
+
+    @Test fun playButtonOpensPlayerWithoutChangingSelection() {
+        val html = String(gz("th_mixed_DWO52_igL3r.html.gz"), Charsets.UTF_8)
+        val parsed = ThreadsParser.parse(html, "DWO52_igL3r")
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.showImagesForTest(parsed.media, "th_DWO52_igL3r")
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val before0 = a.isSelectedForTest(0)
+        val before2 = a.isSelectedForTest(2)
+        assertTrue(before0)
+        val play = a.playButtonForTest(0)!!
+        assertEquals(View.VISIBLE, play.visibility)
+        assertTrue("play button is clickable", play.isClickable)
+        play.performClick()
+        val next = shadowOf(a).nextStartedActivity
+        assertNotNull("player activity started", next)
+        assertEquals(VideoPlayerActivity::class.java.name, next.component!!.className)
+        assertEquals(parsed.media[0].videoUrl, next.getStringExtra(VideoPlayerActivity.EXTRA_URL))
+        assertEquals("selection unchanged by play", before0, a.isSelectedForTest(0))
+        assertEquals(before2, a.isSelectedForTest(2))
+        // 點縮圖本體：仍切換選取
+        val cell = play.parent as View
+        cell.performClick()
+        assertEquals(!before0, a.isSelectedForTest(0))
+        // 圖片格沒有播放按鈕
+        assertEquals(View.GONE, a.playButtonForTest(2)!!.visibility)
+    }
+
+    @Test fun threadsVideoUsesFirstFrameAsThumbnail() {
+        val html = String(gz("th_mixed_DWO52_igL3r.html.gz"), Charsets.UTF_8)
+        val parsed = ThreadsParser.parse(html, "DWO52_igL3r")
+        val frame1 = solid(360, 450, 0xFF2E7D32.toInt(), "F1")
+        val frame2 = solid(640, 360, 0xFF1565C0.toInt(), "F2")
+        val calls = java.util.Collections.synchronizedList(ArrayList<String>())
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.frameProvider = FrameProvider { url, _ ->
+            calls.add(url)
+            when (url) { parsed.media[0].videoUrl -> frame1; parsed.media[1].videoUrl -> frame2; else -> null }
+        }
+        a.showImagesForTest(parsed.media, "th_DWO52_igL3r")
+        a.loadThumbForTest(0); a.loadThumbForTest(1); a.loadThumbForTest(2)
+        val deadline = System.currentTimeMillis() + 10000
+        while (System.currentTimeMillis() < deadline && (a.cellImageForTest(0) == null || a.cellImageForTest(1) == null)) {
+            shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(40)
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        assertEquals(frame1, a.cellImageForTest(0))
+        assertEquals(frame2, a.cellImageForTest(1))
+        assertEquals("frame requested once per video", 2, calls.size)
+        // 比例依第一幀
+        assertEquals(450.0 / 360, a.cellAspectForTest(0), 1e-2)
+        assertEquals(360.0 / 640, a.cellAspectForTest(1), 1e-2)
+    }
+
+    @Test fun gridScreenshotWithFirstFrameThumbnails() {
+        val html = String(gz("th_mixed_DWO52_igL3r.html.gz"), Charsets.UTF_8)
+        val parsed = ThreadsParser.parse(html, "DWO52_igL3r")
+        val lion = BitmapFactory.decodeFile("/workspace/threads-test/v151/dc_first_frame_stream.jpg")
+        org.junit.Assume.assumeTrue(lion != null)
+        val creators1 = BitmapFactory.decodeFile("/workspace/threads-test/v151/creators_frame_1.jpg") ?: lion
+        val creators2 = BitmapFactory.decodeFile("/workspace/threads-test/v151/creators_frame_2.jpg") ?: lion
+        val photo = BitmapFactory.decodeFile("/workspace/threads-test/dl/creators_DWO52_igL3r_b0_3.jpg")
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.frameProvider = FrameProvider { url, _ -> if (url == parsed.media[0].videoUrl) creators1 else creators2 }
+        a.showImagesForTest(parsed.media, "th_DWO52_igL3r")
+        if (photo != null) a.seedThumb(parsed.media[2], photo)
+        a.seedVideoLabel(parsed.media[0].videoUrl!!, "360p")
+        a.seedVideoLabel(parsed.media[1].videoUrl!!, "360p")
+        a.loadThumbForTest(0); a.loadThumbForTest(1)
+        val deadline = System.currentTimeMillis() + 10000
+        while (System.currentTimeMillis() < deadline && (a.cellImageForTest(0) == null || a.cellImageForTest(1) == null)) {
+            shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(40)
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        val dir = File(System.getenv("YTPOST_SHOTS_V151") ?: "/workspace/release/YTPostImage-v1.5.1-screens").apply { mkdirs() }
+        shotTo(a.window.decorView, dir, "threads_grid_first_frame_thumbnails.png")
+    }
+
+    @Test fun firstFrameFailureKeepsPlaceholder() {
+        val html = String(gz("th_video_DcT2YaUDaGM.html.gz"), Charsets.UTF_8)
+        val parsed = ThreadsParser.parse(html, "DcT2YaUDaGM")
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.frameProvider = FrameProvider { _, _ -> throw RuntimeException("boom") }
+        a.showImagesForTest(parsed.media, "th_DcT2YaUDaGM")
+        a.loadThumbForTest(0)
+        repeat(20) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(30) }
+        assertNull(a.cellImageForTest(0))
+        assertTrue(!a.isFinishing)
+    }
+
+    @Test fun playerScreenLayout() {
+        val i = Intent(RuntimeEnvironment.getApplication(), VideoPlayerActivity::class.java)
+            .putExtra(VideoPlayerActivity.EXTRA_URL, "http://127.0.0.1:9/none.mp4")
+        val ctrl = Robolectric.buildActivity(VideoPlayerActivity::class.java, i).setup()
+        val a = ctrl.get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        val dir = File(System.getenv("YTPOST_SHOTS_V151") ?: "/workspace/release/YTPostImage-v1.5.1-screens").apply { mkdirs() }
+        val views = allViews(a.window.decorView)
+        val loading = views.filterIsInstance<android.widget.TextView>().first { it.text.toString() == "載入影片中…" }.parent as View
+        val err = views.filterIsInstance<android.widget.TextView>().first { it.text.toString().startsWith("無法播放") }
+        println("PLAYER loading=${loading.visibility} error=${err.visibility}")
+        shotTo(a.window.decorView, dir, "player_screen.png")
+        // 模擬播放失敗 → 顯示中文錯誤、載入指示消失
+        err.visibility = View.VISIBLE; loading.visibility = View.GONE
+        val root = a.window.decorView
+        root.measure(View.MeasureSpec.makeMeasureSpec(root.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(root.height, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, root.width, root.height)
+        println("PLAYER error view ${err.width}x${err.height} vis=${err.visibility} parent=${(err.parent as View).javaClass.simpleName}")
+        shotTo(a.window.decorView, dir, "player_screen_error.png")
+        val texts = views.filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+        assertTrue(texts.contains("✕"))
+    }
+
 }
