@@ -20,6 +20,56 @@ object ImageSaver {
         if (Build.VERSION.SDK_INT >= 29) saveMediaStore(ctx, name, img) else saveLegacy(ctx, name, img)
     }
 
+    /**
+     * 圖片串流存檔（v1.7.0）：與 [save] 相同位置與規則，但由 [writer] 以串流寫入，方便中斷時清掉半成品。
+     * API 29+：IS_PENDING=1 建立，成功才改 0；失敗或中斷刪除該筆。API 28：先寫暫存檔，成功才改名。
+     */
+    fun saveImageStream(ctx: Context, name: String, mime: String, writer: (OutputStream) -> Unit) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val resolver = ctx.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, mime)
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$FOLDER")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IOException("insert failed")
+            try {
+                (resolver.openOutputStream(uri) ?: throw IOException("open failed")).use { writer(it) }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            } catch (e: Throwable) {
+                try { resolver.delete(uri, null, null) } catch (_: Throwable) {}
+                throw e
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), FOLDER)
+            if (!dir.exists() && !dir.mkdirs()) throw IOException("mkdirs failed")
+            val f = uniqueFile(dir, name)
+            val tmp = File(dir, "." + f.name + ".part")
+            try {
+                tmp.outputStream().use { writer(it) }
+                if (!tmp.renameTo(f)) throw IOException("rename failed")
+            } catch (e: Throwable) {
+                tmp.delete()
+                throw e
+            }
+            MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), arrayOf(mime), null)
+        }
+    }
+
+    /** 把已下載的位元組寫到目的地，分段寫入並可中斷（v1.7.0）。 */
+    fun writeBytes(out: OutputStream, bytes: ByteArray, ctl: TransferControl?) {
+        var off = 0
+        while (off < bytes.size) {
+            ctl?.check()
+            val n = minOf(64 * 1024, bytes.size - off)
+            out.write(bytes, off, n)
+            off += n
+        }
+        out.flush()
+    }
+
     private fun saveMediaStore(ctx: Context, name: String, img: DownloadedImage) {
         val resolver = ctx.contentResolver
         val values = ContentValues().apply {

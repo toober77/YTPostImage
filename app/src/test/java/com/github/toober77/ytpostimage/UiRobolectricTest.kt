@@ -36,7 +36,34 @@ import java.io.File
 class UiRobolectricTest {
     private val outDir = File(System.getenv("YTPOST_SHOTS") ?: "build/screens").apply { mkdirs() }
 
-    @Before fun reset() = EditStore.clear()
+    companion object {
+        private val startedServices = HashMap<String, org.robolectric.android.controller.ServiceController<SaveService>>()
+    }
+
+    /**
+     * Robolectric 不會自動建立 startForegroundService 啟動的服務；
+     * 這裡把待處理的服務 Intent 交給 SaveService（START 建立服務，CANCEL 轉給執行中的服務）。
+     */
+    private fun driveSaveService() {
+        val app = RuntimeEnvironment.getApplication()
+        while (true) {
+            val i = shadowOf(app).nextStartedService ?: break
+            if (i.component?.className != SaveService::class.java.name) continue
+            if (i.action == SaveService.ACTION_CANCEL) {
+                startedServices.values.lastOrNull()?.get()?.let { it.onStartCommand(i, 0, 1) }
+            } else {
+                val c = Robolectric.buildService(SaveService::class.java, i).create()
+                c.get().onStartCommand(i, 0, 1)
+                startedServices["s"] = c
+            }
+        }
+    }
+
+    @Before fun reset() {
+        EditStore.clear()
+        // v1.7.0：既有儲存測試假設通知權限已授予（權限請求另有測試）
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     private fun synthetic(w: Int, h: Int): Bitmap {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -447,7 +474,7 @@ class UiRobolectricTest {
         a.showImagesForTest(listOf(PostImage(id, "yt3.ggpht.com")), "UgkxSavePost00000")
         EditStore.setEdit(id, st)
         allButtons(a.window.decorView).first { it.text.toString().startsWith("儲存") }.performClick()
-        repeat(100) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(30) }
+        repeat(100) { shadowOf(android.os.Looper.getMainLooper()).idle(); driveSaveService(); Thread.sleep(30) }
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
         return a to FakeMedia.saved.toList()
     }
@@ -481,7 +508,7 @@ class UiRobolectricTest {
         ids.forEach { EditStore.setEdit(it, EditState(300, 400, 1, 0.0, CropRect(0.0, 0.0, 400.0, 300.0))) }
         FakeMedia.failNames.add("${pid}_2.jpg")
         fun wait() {
-            repeat(100) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(30) }
+            repeat(100) { shadowOf(android.os.Looper.getMainLooper()).idle(); driveSaveService(); Thread.sleep(30) }
             shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
         }
         fun saveBtn() = allButtons(a.window.decorView).first { it.text.toString().startsWith("儲存") || it.text.toString().startsWith("重試") }
@@ -515,7 +542,7 @@ class UiRobolectricTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         shot(a.window.decorView, "ig_main_synthetic.png")
         allButtons(a.window.decorView).first { it.text.toString().startsWith("儲存") }.performClick()
-        repeat(100) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(30) }
+        repeat(100) { shadowOf(android.os.Looper.getMainLooper()).idle(); driveSaveService(); Thread.sleep(30) }
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
         assertEquals(listOf("ig_DA4eKVWJTTT_1.jpg", "ig_DA4eKVWJTTT_2.jpg"), FakeMedia.saved.map { it.first })
         assertTrue(a.isFinishing)
@@ -651,7 +678,7 @@ class UiRobolectricTest {
 
     private fun saveBtnOf(a: Activity) = allButtons(a.window.decorView).first { it.text.toString().startsWith("儲存") || it.text.toString().startsWith("重試") }
     private fun waitIdle() {
-        repeat(100) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(30) }
+        repeat(100) { shadowOf(android.os.Looper.getMainLooper()).idle(); driveSaveService(); Thread.sleep(30) }
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
     }
 

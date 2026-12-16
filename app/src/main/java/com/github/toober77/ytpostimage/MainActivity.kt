@@ -58,6 +58,17 @@ class MainActivity : Activity() {
     private var busy = false
     private var pendingSave = false
     private var fromShare = false
+
+    // v1.7.0：背景儲存
+    private var activeJobId = -1L
+    private var activeJobPrefix: String? = null
+    private var progressDialog: android.app.Dialog? = null
+    private var dlgFile: TextView? = null
+    private var dlgBytes: TextView? = null
+    private var dlgBar: android.widget.ProgressBar? = null
+    private var dlgCancel: Button? = null
+    private var pendingNotifSave = false
+    private val saveListener = SaveState.Listener { st -> onSaveState(st) }
     /** 影片解析度徽章文字（影片網址 → 「720p」）；背景讀 MP4 檔頭後更新。 */
     private val videoLabels = java.util.concurrent.ConcurrentHashMap<String, String>()
     /** 每次顯示新貼文 +1，避免舊貼文的解析度結果套到新貼文。 */
@@ -79,16 +90,21 @@ class MainActivity : Activity() {
         SystemBarInsets.enableEdgeToEdge(this)
         buildUi()
         handleIntent(intent)
+        SaveState.addListener(saveListener)
+        if (intent?.getBooleanExtra(SaveNotifications.EXTRA_SHOW_RESULT, false) == true) showPersistedResult()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+        if (intent.getBooleanExtra(SaveNotifications.EXTRA_SHOW_RESULT, false)) showPersistedResult()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        SaveState.removeListener(saveListener)
+        dismissProgressDialog()
         io.shutdownNow()
         framePool.shutdownNow()
     }
@@ -97,6 +113,17 @@ class MainActivity : Activity() {
         super.onResume()
         // 從編輯器回來：更新縮圖（編輯後的樣子）與徽章
         if (cells.isNotEmpty()) { cells.forEach { it.bind() }; scheduleRelayout() }
+        SaveState.mainVisible = true
+        SaveNotifications.cancelResult(this)
+        // 轉螢幕、退到背景再回來：重新接上進度對話框或補處理結果
+        onSaveState(SaveState.state)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        SaveState.mainVisible = false
+        // 對話框不跨畫面保留；回來時 onResume 會重新顯示
+        dismissProgressDialog()
     }
 
     // ---------------- UI ----------------
@@ -647,6 +674,13 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
             return
         }
+        if (SaveNotifications.shouldAskPermission(this)) {
+            // Android 13+：第一次儲存時請求通知權限一次（拒絕後不再詢問）
+            SaveNotifications.markPermissionAsked(this)
+            pendingNotifSave = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+            return
+        }
         doSave()
     }
 
@@ -657,6 +691,11 @@ class MainActivity : Activity() {
             pendingSave = false
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) doSave()
             else setStatus(getString(R.string.err_permission), true)
+        }
+        if (requestCode == 2 && pendingNotifSave) {
+            // 通知權限被拒也照樣儲存（只是看不到進度／結果通知）
+            pendingNotifSave = false
+            doSave()
         }
     }
 
@@ -682,82 +721,199 @@ class MainActivity : Activity() {
             FailReason.MEMORY -> R.string.reason_memory
             FailReason.EDIT -> R.string.reason_edit
             FailReason.STORAGE -> R.string.reason_storage
+            FailReason.TIMEOUT -> R.string.reason_timeout
         }
     )
 
     private fun doSave() {
         val id = filePrefix ?: return
         val picks = images.indices.filter { selected[it] }
-        if (picks.isEmpty()) return
+        if (picks.isEmpty() || SaveState.isRunning) return
+        val items = picks.map { i -> SaveItem(i, images[i], if (images[i].isVideo) null else EditStore.getEdit(images[i].id)) }
+        val job = SaveJob(SaveJobs.nextId(), id, items, fromShare)
+        activeJobId = job.id
+        activeJobPrefix = id
         setBusy(true)
-        io.execute {
-            val okIdx = ArrayList<Int>()
-            val failed = LinkedHashMap<Int, FailReason>()
-            var lowRes = 0
-            var okVideos = 0
-            for ((n, i) in picks.withIndex()) {
-                val img = images[i]
-                ui.post { setStatus(getString(R.string.saving, n + 1, picks.size)) }
-                var stage = Stage.DOWNLOAD
-                try {
-                    if (img.isVideo) {
-                        val vu = img.videoUrl ?: throw IOException("no video url")
-                        // 影片：串流直接寫進 MediaStore（不整檔放記憶體）；下載失敗算下載階段，寫入相簿失敗算儲存階段
-                        val phase = intArrayOf(0) // 0＝建立相簿項目，1＝下載中，2＝下載完成（收尾寫入）
-                        try {
-                            ImageSaver.saveVideoStream(this, ImageSaver.fileName(id, i + 1, "mp4")) { out ->
-                                phase[0] = 1
-                                YouTubeClient.downloadTo(vu, out) { read, total ->
-                                    ui.post { if (!isDestroyed) setStatus(progressText(n + 1, picks.size, read, total)) }
-                                }
-                            }
-                        } catch (e: Throwable) {
-                            // 下載途中失敗 → 下載失敗；建立相簿項目失敗，或下載完的內容不是 MP4 → 寫入相簿失敗
-                            stage = if (phase[0] == 1) Stage.DOWNLOAD else Stage.STORAGE
-                            throw e
-                        }
-                        okIdx.add(i)
-                        okVideos++
-                        continue
-                    }
-                    val edit = EditStore.getEdit(img.id)
-                    var data = if (edit == null) YouTubeClient.downloadImage(img) else EditStore.original(img)
-                    if (edit != null) {
-                        stage = Stage.EDIT
-                        val r = ImageEditor.apply(data, edit)
-                        if (r.downscale > 1) lowRes++
-                        data = r.image
-                    }
-                    stage = Stage.STORAGE
-                    ImageSaver.save(this, ImageSaver.fileName(id, i + 1, data.extension), data)
-                    okIdx.add(i)
-                } catch (e: Throwable) {
-                    failed[i] = SaveErrors.classify(stage, e)
-                }
+        setStatus(getString(R.string.saving, 1, picks.size))
+        if (!SaveService.start(this, job)) {
+            activeJobId = -1
+            setBusy(false)
+            setStatus(getString(R.string.err_permission), true)
+        } else {
+            showProgressDialog()
+        }
+    }
+
+    // ---------------- v1.7.0：進度對話框與結果 ----------------
+
+    private fun onSaveState(st: SaveState.State) {
+        if (isDestroyed) return
+        when (st) {
+            is SaveState.State.Idle -> {}
+            is SaveState.State.Running -> {
+                // 畫面被系統回收後重新開啟：接回進行中的工作
+                if (activeJobId == -1L && !busy) { activeJobId = st.jobId; setBusy(true) }
+                if (st.jobId != activeJobId) return
+                if (!busy) setBusy(true)
+                updateProgressDialog(st)
             }
-            ui.post {
-                if (isDestroyed) return@post
-                // 成功的取消勾選；失敗的保持勾選，方便直接重試
-                okIdx.forEach { selected[it] = false }
-                failedIdx = failed.keys.toSet()
-                cells.forEach { it.bind() }
-                setBusy(false)
-                if (failed.isEmpty()) {
-                    var msg = savedMessage(okIdx.size, okVideos)
-                    if (lowRes > 0) msg += getString(R.string.saved_lowres, lowRes)
-                    setStatus(msg)
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                    // 全部成功：跳 toast 並立刻關閉（分享進來的只關自己，避免把 YouTube／IG 的 task 一起移除）
-                    if (isDestroyed || isFinishing) return@post
-                    if (fromShare) finish() else finishAndRemoveTask()
-                } else {
-                    val reasons = failed.values.distinct().joinToString("、") { reasonText(it) }
-                    val msg = getString(R.string.saved_partial, okIdx.size, failed.size, reasons, failed.size)
-                    setStatus(msg, true)
-                    Toast.makeText(this, getString(R.string.saved_partial_short, okIdx.size, failed.size), Toast.LENGTH_LONG).show()
-                }
+            is SaveState.State.Done -> {
+                if (activeJobId == -1L && !busy && st.result.prefix == filePrefix) activeJobId = st.result.jobId
+                if (st.result.jobId != activeJobId) return
+                activeJobId = -1
+                SaveState.clearDone(st.result.jobId)
+                dismissProgressDialog()
+                applyResult(st.result)
             }
         }
+    }
+
+    private fun showProgressDialog() {
+        if (progressDialog?.isShowing == true || isFinishing || isDestroyed) return
+        if (!lifecycleResumed()) return
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(20), dp(22), dp(12))
+            background = GradientDrawable().apply { setColor(0xFF1E1E1E.toInt()); cornerRadius = dp(16).toFloat() }
+        }
+        box.addView(TextView(this).apply {
+            text = getString(R.string.dlg_title); textSize = 18f; setTextColor(COL_TEXT)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        dlgFile = TextView(this).apply {
+            textSize = 14f; setTextColor(COL_TEXT); setPadding(0, dp(12), 0, dp(6)); text = getString(R.string.dlg_preparing)
+        }
+        box.addView(dlgFile)
+        dlgBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true; max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFFEF5350.toInt())
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(0xFFEF5350.toInt())
+        }
+        box.addView(dlgBar, LinearLayout.LayoutParams(-1, dp(6)))
+        dlgBytes = TextView(this).apply { textSize = 13f; setTextColor(COL_SUB); setPadding(0, dp(6), 0, dp(8)); text = "" }
+        box.addView(dlgBytes)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+        dlgCancel = Button(this).apply {
+            text = getString(R.string.dlg_cancel); setTextColor(0xFFEF5350.toInt())
+            background = null; minHeight = 0; minimumHeight = dp(44)
+            setOnClickListener {
+                SaveService.cancel(this@MainActivity)
+                isEnabled = false
+                text = getString(R.string.dlg_cancelling)
+            }
+        }
+        row.addView(dlgCancel, LinearLayout.LayoutParams(-2, -2))
+        box.addView(row, LinearLayout.LayoutParams(-1, -2))
+        val d = android.app.Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        d.setContentView(box)
+        d.setCancelable(false)
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        d.window?.setLayout((resources.displayMetrics.widthPixels * 0.88f).toInt(), -2)
+        d.show()
+        d.window?.setLayout((resources.displayMetrics.widthPixels * 0.88f).toInt(), -2)
+        progressDialog = d
+        val st = SaveState.state
+        if (st is SaveState.State.Running) updateProgressDialog(st)
+    }
+
+    private fun lifecycleResumed() = SaveState.mainVisible
+
+    private fun updateProgressDialog(st: SaveState.State.Running) {
+        if (progressDialog?.isShowing != true) { if (SaveState.mainVisible) showProgressDialog(); if (progressDialog?.isShowing != true) return }
+        val p = st.progress
+        if (p != null) {
+            dlgFile?.text = getString(R.string.dlg_file, p.n, p.total, p.name)
+            dlgBytes?.text = when {
+                p.editing -> getString(R.string.dlg_editing)
+                p.totalBytes > 0 -> getString(R.string.dlg_bytes_total, fmtSize(p.bytes), fmtSize(p.totalBytes), p.percent)
+                else -> getString(R.string.dlg_bytes, fmtSize(p.bytes))
+            }
+            dlgBar?.let { b ->
+                if (p.totalBytes > 0) { b.isIndeterminate = false; b.progress = p.percent } else b.isIndeterminate = true
+            }
+            if (!st.cancelling) setStatus(getString(R.string.saving, p.n, p.total))
+        }
+        if (st.cancelling) {
+            dlgCancel?.isEnabled = false
+            dlgCancel?.text = getString(R.string.dlg_cancelling)
+        }
+    }
+
+    private fun fmtSize(b: Long) = if (b >= 1048576) "%.1f MB".format(b / 1048576.0) else "%.0f KB".format(b / 1024.0)
+
+    private fun dismissProgressDialog() {
+        try { progressDialog?.dismiss() } catch (_: Throwable) {}
+        progressDialog = null
+        dlgFile = null; dlgBytes = null; dlgBar = null; dlgCancel = null
+    }
+
+    /** 測試用：目前是否顯示進度對話框。 */
+    internal fun progressDialogShowingForTest() = progressDialog?.isShowing == true
+
+    private fun applyResult(r: SaveResult) {
+        val sameList = activeJobPrefix != null && activeJobPrefix == filePrefix && r.files.all { it.index in images.indices }
+        val okIdx = r.files.filter { it.saved }.map { it.index }
+        val failed = r.files.filter { !it.saved && !it.notAttempted }
+        if (sameList) {
+            okIdx.forEach { selected[it] = false }
+            // 失敗與中斷未處理的保持勾選，方便直接重試
+            failedIdx = failed.map { it.index }.toSet()
+            cells.forEach { it.bind() }
+        }
+        setBusy(false)
+        when {
+            r.cancelled -> {
+                val saved = r.files.filter { it.saved }.joinToString("、") { it.name }.ifEmpty { getString(R.string.none) }
+                val rest = r.files.filter { !it.saved }.joinToString("、") {
+                    if (it.notAttempted) it.name else "${it.name}（${reasonText(it.reason ?: FailReason.DOWNLOAD)}）"
+                }.ifEmpty { getString(R.string.none) }
+                setStatus(getString(R.string.cancelled_detail, r.savedCount, saved, rest), true)
+            }
+            r.failedCount == 0 -> {
+                var msg = savedMessage(okIdx.size, r.savedVideos)
+                if (r.lowRes > 0) msg += getString(R.string.saved_lowres, r.lowRes)
+                setStatus(msg)
+                // 全部成功：立刻關閉（分享進來的只關自己，避免把 YouTube／IG 的 task 一起移除）；在背景時也關閉，回來不會再出現
+                if (isDestroyed || isFinishing) return
+                if (fromShare) finish() else finishAndRemoveTask()
+            }
+            else -> {
+                val reasons = failed.mapNotNull { it.reason }.distinct().joinToString("、") { reasonText(it) }
+                var msg = getString(R.string.saved_partial, r.savedCount, r.failedCount, reasons, failed.size)
+                if (r.timeoutCount > 0) msg += "（" + getString(R.string.timeout_n, r.timeoutCount) + "）"
+                setStatus(msg, true)
+            }
+        }
+        // toast 由服務以 applicationContext 顯示（前景、背景都會跳）
+    }
+
+    /** 從結果通知開啟：顯示上次儲存每個檔案的結果。 */
+    private fun showPersistedResult() {
+        val r = SaveResultStore.load(this) ?: return
+        SaveNotifications.cancelResult(this)
+        val lines = ArrayList<String>()
+        lines.add(SaveNotifications.resultTitle(this, r))
+        for (f in r.files) {
+            lines.add(
+                when {
+                    f.saved -> getString(R.string.last_result_saved, f.name)
+                    f.notAttempted -> getString(R.string.last_result_skipped, f.name)
+                    else -> getString(R.string.last_result_failed, f.name, reasonText(f.reason ?: FailReason.DOWNLOAD))
+                }
+            )
+        }
+        val text = lines.joinToString("\n")
+        if (!SaveState.isRunning) setStatus(text, r.failedCount > 0 || r.cancelled)
+        val tv = TextView(this).apply {
+            this.text = text; textSize = 14f; setTextColor(COL_TEXT); setPadding(dp(20), dp(12), dp(20), dp(4))
+            setTextIsSelectable(true)
+        }
+        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(R.string.last_result_title)
+            .setView(ScrollView(this).apply { addView(tv) })
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     // ---------------- 編輯 ----------------

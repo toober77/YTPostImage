@@ -16,6 +16,9 @@ class TinyHttpServer(routes: Map<String, Pair<String, ByteArray>>) {
     val truncate = ConcurrentHashMap<String, Int>()
     /** 路徑 → 轉址目標（回 302 + Location）。 */
     val redirects = ConcurrentHashMap<String, String>()
+    /** 停滯的路徑：送出前 [stallAfter] 位元組後不再送資料，也不關閉連線（模擬網路停滯）。 */
+    val stall = java.util.Collections.synchronizedSet(HashSet<String>())
+    @Volatile var stallAfter = 1000
     private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val hits = ConcurrentHashMap<String, Int>()
     @Volatile private var running = true
@@ -61,6 +64,12 @@ class TinyHttpServer(routes: Map<String, Pair<String, ByteArray>>) {
                     out.write(part); out.flush(); return
                 }
                 out.write("HTTP/1.1 200 OK\r\nContent-Type: ${r.first}\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                if (stall.contains(path)) {
+                    out.write(body, 0, minOf(stallAfter, body.size)); out.flush()
+                    val end = System.currentTimeMillis() + 60_000
+                    while (running && System.currentTimeMillis() < end) Thread.sleep(50)
+                    return
+                }
                 val n = truncate[path] ?: body.size
                 out.write(body, 0, minOf(n, body.size))
                 out.flush()

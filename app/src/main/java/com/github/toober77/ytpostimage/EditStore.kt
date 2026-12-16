@@ -53,6 +53,12 @@ object EditStore {
     /** 測試用：直接放入原圖快取（不經網路）。 */
     internal fun seedOriginal(id: String, d: DownloadedImage) = put(id, d)
 
+    /** 只取快取中的原圖（沒有回傳 null），不下載（v1.7.0 背景儲存用）。 */
+    fun cachedOriginal(id: String): DownloadedImage? = cached(id)
+
+    /** 把下載好的原圖放進快取（v1.7.0）。 */
+    fun cacheOriginal(id: String, d: DownloadedImage) = put(id, d)
+
     /** 取得原圖（`=d`）：先看快取，沒有才下載。 */
     fun original(img: PostImage, cache: Boolean = true): DownloadedImage {
         cached(img.id)?.let { return it }

@@ -57,9 +57,30 @@ object YouTubeClient {
         return c
     }
 
-    private fun stream(c: HttpURLConnection): InputStream {
+    private fun stream(c: HttpURLConnection, ctl: TransferControl? = null): InputStream {
         val raw = c.inputStream
+        ctl?.attachStream(raw)
         return if ("gzip".equals(c.contentEncoding, true)) GZIPInputStream(raw) else raw
+    }
+
+    /**
+     * 讀完整個回應，並回報進度、檢查中斷／逾時（v1.7.0）。[limit] 以下載位元組計。
+     */
+    private fun readAllControlled(i: InputStream, limit: Int, ctl: TransferControl, total: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var read = 0L
+        ctl.progress(0, total)
+        while (true) {
+            val n = ctl.read(i, buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            read += n
+            ctl.progress(read, total)
+            if (out.size() > limit) throw IOException("response too large")
+        }
+        ctl.progress(read, if (total > 0) total else read)
+        return out.toByteArray()
     }
 
     private fun readAll(i: InputStream, limit: Int): ByteArray {
@@ -75,10 +96,13 @@ object YouTubeClient {
     }
 
     /** GET 並手動跟隨最多 6 次轉址；若被導到同意頁丟出 [ConsentException]。 */
-    private fun get(url: String, forImage: Boolean): Pair<HttpURLConnection, ByteArray> {
+    private fun get(url: String, forImage: Boolean, ctl: TransferControl? = null): Pair<HttpURLConnection, ByteArray> {
         var u = url
         repeat(7) {
+            ctl?.check()
             val c = open(u, forImage)
+            ctl?.attach(c)
+            if (ctl != null) c.readTimeout = ctl.pollMs
             try {
                 val code = c.responseCode
                 if (code in 300..399) {
@@ -88,13 +112,49 @@ object YouTubeClient {
                     return@repeat
                 }
                 if (code != 200) throw HttpStatusException(code)
-                val data = stream(c).use { readAll(it, if (forImage) MAX_IMAGE else MAX_HTML) }
+                val limit = if (forImage) MAX_IMAGE else MAX_HTML
+                val data = stream(c, ctl).use {
+                    if (ctl == null) readAll(it, limit) else readAllControlled(it, limit, ctl, c.contentLengthLong)
+                }
                 return c to data
+            } catch (e: IOException) {
+                if (ctl != null) ctl.rethrow(e)
+                throw e
             } finally {
+                ctl?.detach()
                 c.disconnect()
             }
         }
         throw IOException("too many redirects")
+    }
+
+    /**
+     * 下載圖片（v1.7.0）：與 [downloadImage] 相同（先試原尺寸網址，失敗再試備用網址），
+     * 但以串流方式讀取並回報位元組進度，且可中斷／逾時中止（[ctl]）。
+     */
+    fun downloadImageControlled(img: PostImage, ctl: TransferControl): DownloadedImage {
+        var last: Exception? = null
+        for (u in listOf(img.originalUrl, img.fallbackUrl).distinct()) {
+            ctl.check()
+            try {
+                val (c, data) = get(u, true, ctl)
+                val ct = c.contentType
+                // 串流結束後再檢查一次：看門狗為了中斷／停滯而關閉連線時，讀取可能以正常結束收場，不能把半截內容當成完整圖片
+                ctl.check()
+                val len = c.contentLengthLong
+                if (c.contentEncoding == null && len > 0 && data.size.toLong() < len) throw IOException("incomplete download: ${data.size}/$len")
+                if (data.isEmpty()) throw IOException("empty")
+                if (ct != null && !ct.startsWith("image/") && !ct.startsWith("application/octet")) throw IOException("not image: $ct")
+                return DownloadedImage(data, ct, u)
+            } catch (e: SaveCancelledException) {
+                throw e
+            } catch (e: StallException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw last ?: IOException("download failed")
     }
 
     /** 下載一般 URL 的位元組（縮圖預覽用）。 */
@@ -226,10 +286,13 @@ object YouTubeClient {
      * 手動跟隨最多 6 次轉址。[onProgress] 會定期收到（已寫入位元組, 總位元組或 -1）。
      * 若伺服器有給 Content-Length 但實際寫入長度不符（下載中斷），丟出 [IOException]。
      */
-    fun downloadTo(url: String, out: OutputStream, onProgress: ((Long, Long) -> Unit)? = null): StreamResult {
+    fun downloadTo(url: String, out: OutputStream, ctl: TransferControl? = null, onProgress: ((Long, Long) -> Unit)? = null): StreamResult {
         var u = url
         repeat(7) {
+            ctl?.check()
             val c = open(u, true)
+            ctl?.attach(c)
+            if (ctl != null) c.readTimeout = ctl.pollMs
             try {
                 val code = c.responseCode
                 if (code in 300..399) {
@@ -243,13 +306,15 @@ object YouTubeClient {
                 val total = c.contentLengthLong
                 var written = 0L
                 var lastReport = 0L
-                stream(c).use { inp ->
+                ctl?.progress(0, total)
+                stream(c, ctl).use { inp ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
-                        val n = inp.read(buf)
+                        val n = if (ctl != null) ctl.read(inp, buf) else inp.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
                         written += n
+                        ctl?.progress(written, total)
                         if (onProgress != null && written - lastReport >= 256 * 1024) {
                             lastReport = written
                             onProgress(written, total)
@@ -263,7 +328,11 @@ object YouTubeClient {
                 if (!gzipped && total > 0 && written != total) throw IOException("incomplete download: $written/$total")
                 onProgress?.invoke(written, total)
                 return StreamResult(ct, written, total, u)
+            } catch (e: IOException) {
+                if (ctl != null) ctl.rethrow(e)
+                throw e
             } finally {
+                ctl?.detach()
                 c.disconnect()
             }
         }

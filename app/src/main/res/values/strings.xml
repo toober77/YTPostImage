@@ -67,4 +67,33 @@
     <string name="err_fb_copyright">這段 FB 影片因版權限制無法嵌入，無法下載（FB 功能為實驗性）。</string>
     <string name="err_fb_unavailable">找不到這則 FB 貼文（可能已刪除、非公開，或 FB 版面已變動；FB 功能為實驗性）。</string>
     <string name="err_fb_no_media">這則 FB 貼文沒有可下載的圖片或影片（可能是純文字、連結預覽或 FB 版面已變動；FB 功能為實驗性）。</string>
+    <!-- v1.7.0 -->
+    <string name="reason_timeout">下載逾時</string>
+    <string name="channel_progress">儲存進度</string>
+    <string name="channel_progress_desc">儲存中的進度與中斷按鈕</string>
+    <string name="channel_result">儲存結果</string>
+    <string name="channel_result_desc">在背景儲存時有檔案失敗的通知</string>
+    <string name="notif_saving_title">正在儲存 %1$d / %2$d</string>
+    <string name="notif_cancel">中斷</string>
+    <string name="dlg_title">正在儲存</string>
+    <string name="dlg_file">第 %1$d/%2$d 個：%3$s</string>
+    <string name="dlg_editing">套用編輯中…</string>
+    <string name="dlg_preparing">準備中…</string>
+    <string name="dlg_bytes_total">已下載 %1$s / %2$s（%3$d%%）</string>
+    <string name="dlg_bytes">已下載 %1$s</string>
+    <string name="dlg_cancel">中斷</string>
+    <string name="dlg_cancelling">正在中斷…</string>
+    <string name="cancelled_n">已中斷，已儲存 %1$d 個檔案</string>
+    <string name="cancelled_detail">已中斷，已儲存 %1$d 個檔案。\n已儲存：%2$s\n未儲存：%3$s</string>
+    <string name="none">（無）</string>
+    <string name="timeout_n">%1$d 個逾時失敗</string>
+    <string name="result_title">已存 %1$d 個，%2$d 個失敗</string>
+    <string name="result_title_cancelled">已中斷：已存 %1$d 個，%2$d 個失敗</string>
+    <string name="result_reason_n">%1$d 個%2$s</string>
+    <string name="result_not_attempted">%1$d 個未儲存（已中斷）</string>
+    <string name="result_hint">點一下查看每個檔案的結果</string>
+    <string name="last_result_title">上次儲存結果</string>
+    <string name="last_result_saved">✓ 已儲存　%1$s</string>
+    <string name="last_result_failed">✗ 失敗　%1$s（%2$s）</string>
+    <string name="last_result_skipped">－ 未儲存　%1$s（已中斷）</string>
 </resources>
