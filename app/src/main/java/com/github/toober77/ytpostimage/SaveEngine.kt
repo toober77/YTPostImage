@@ -13,6 +13,8 @@ data class SaveProgress(
     val bytes: Long,
     val totalBytes: Long,
     val editing: Boolean = false,
+    /** 影片精準裁切（重新編碼）進度 0..100；不是裁切階段時為 -1（v1.10.0）。 */
+    val trimPercent: Int = -1,
 ) {
     /** 百分比；總大小未知時為 -1。 */
     val percent: Int get() = if (totalBytes > 0) ((bytes * 100) / totalBytes).toInt().coerceIn(0, 100) else -1
@@ -61,13 +63,15 @@ object SaveEngine {
                     val phase = intArrayOf(0)
                     try {
                         if (trim != null && trim.isTrimmed) {
-                            // 已裁切（v1.8.0）：重用編輯器下載的快取，沒有才下載到快取；無損裁切後寫入相簿
+                            // 已裁切（v1.8.0；v1.10.0 改為精準重新編碼）：重用編輯器下載的快取，沒有才下載到快取；裁切後寫入相簿
                             val src = VideoCache.getOrDownload(ctx, img.id, vu, ctl)
                             stage = Stage.EDIT
                             listener.onProgress(SaveProgress(job.id, n + 1, total, baseName, 0, -1, editing = true))
                             val tmp = File.createTempFile("trim_", ".mp4", ctx.cacheDir)
                             try {
-                                VideoTrimmer.trim(src, tmp, trim.startUs, trim.endUs, trim.durationUs) { isCancelled() || cancelled }
+                                VideoTrimmer.trim(ctx, src, tmp, trim.startUs, trim.endUs, trim.durationUs, { isCancelled() || cancelled }) { pct ->
+                                    listener.onProgress(SaveProgress(job.id, n + 1, total, baseName, 0, -1, editing = true, trimPercent = pct))
+                                }
                                 stage = Stage.STORAGE
                                 ImageSaver.saveVideoStream(ctx, baseName) { out ->
                                     tmp.inputStream().use { inp ->

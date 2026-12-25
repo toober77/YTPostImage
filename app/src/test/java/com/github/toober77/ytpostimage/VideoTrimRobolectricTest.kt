@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.media.MediaExtractor
-import android.media.MediaFormat
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -30,34 +28,15 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.nio.ByteBuffer
 
-/** v1.8.0：影片裁切編輯器與主畫面影片編輯鈕。 */
+/** v1.8.0／v1.10.0：影片裁切編輯器（連續裁切＋播放指針）與主畫面影片編輯鈕。 */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
 class VideoTrimRobolectricTest {
     private val sec = 1_000_000L
     private val outDir = File("/workspace/release/YTPostImage-v1.8.0-screens").apply { mkdirs() }
-
-    /** 12 秒、每 2 秒一個關鍵幀的假影片來源。 */
-    class FakeSource(private val noSync: Boolean = false) : TrimSource {
-        private val samples = (0 until 360).map { it to it * 1_000_000L / 30 }
-        private var pos = 0
-        override val trackCount = 1
-        override fun trackMime(i: Int) = "video/avc"
-        override fun trackFormat(i: Int): MediaFormat = MediaFormat().apply {
-            setString(MediaFormat.KEY_MIME, "video/avc"); setLong(MediaFormat.KEY_DURATION, 12_000_000L)
-        }
-        override fun selectTrack(i: Int) { pos = 0 }
-        override fun seekTo(timeUs: Long, mode: Int) {}
-        override val sampleTime: Long get() = if (pos >= samples.size) -1 else samples[pos].second
-        override val sampleFlags: Int get() = if (sampleTime >= 0 && samples[pos].first % 60 == 0 && !noSync) MediaExtractor.SAMPLE_FLAG_SYNC else 0
-        override val sampleSize: Long get() = 4
-        override fun readSampleData(buf: ByteBuffer, offset: Int) = 4
-        override fun advance(): Boolean { pos++; return pos < samples.size }
-        override fun release() {}
-    }
+    private val defaultDurationReader = VideoTrimmer.durationReader
 
     private lateinit var cache: File
     private val video = PostImage("ig_trimvid", "127.0.0.1", null, null, MediaKind.VIDEO, "http://127.0.0.1:9/v.mp4")
@@ -67,11 +46,11 @@ class VideoTrimRobolectricTest {
         cache = File.createTempFile("trimcache", ".mp4").apply { writeBytes(ByteArray(2048)) }
         EditStore.registerImages(listOf(video))
         EditStore.setCachedVideo(video.id, cache)
-        VideoTrimmer.sourceFactory = { FakeSource() }
+        VideoTrimmer.durationReader = { 12 * sec }
     }
 
     @After fun tearDown() {
-        VideoTrimmer.sourceFactory = { ExtractorSource(it) }
+        VideoTrimmer.durationReader = defaultDurationReader
         EditStore.clear()
     }
 
@@ -102,61 +81,96 @@ class VideoTrimRobolectricTest {
         println("SHOT ${File(outDir, name).absolutePath} ${v.width}x${v.height}")
     }
 
-    @Test fun loadsKeyframesAndShowsFullRange() {
+    @Test fun loadsDurationAndShowsFullRange() {
         val a = launch()
         assertTrue(a.doneEnabledForTest())
-        assertEquals(listOf(0L, 2 * sec, 4 * sec, 6 * sec, 8 * sec, 10 * sec, 12 * sec), a.pointsForTest())
+        assertEquals(12 * sec, a.durationForTest())
         val r = a.rangeForTest()
-        assertEquals(0, r.startIndex)
-        assertEquals(6, r.endIndex)
+        assertEquals(0L, r.startUs)
+        assertEquals(12 * sec, r.endUs)
+        assertEquals(0L, r.playheadUs)
         assertEquals("0:00.0 – 0:12.0（12.0 秒）", a.timeTextForTest())
-        assertTrue(allViews(a.window.decorView).filterIsInstance<TextView>().any { it.text.toString().contains("關鍵幀 6 個") })
+        assertEquals("拖曳兩側裁切，點擊中間調整播放進度", a.infoTextForTest())
+        assertFalse(allViews(a.window.decorView).filterIsInstance<TextView>().any { it.text.toString().contains("關鍵幀") })
     }
 
-    @Test fun handlesSnapToKeyframesAndKeepOrder() {
+    @Test fun handlesMoveContinuouslyAndKeepMinimumSpan() {
         val a = launch()
         val r = a.rangeForTest()
-        r.dragForTest(0, 2_700_000) // 接近 2 秒
-        assertEquals(1, r.startIndex)
-        r.dragForTest(1, 8_300_000) // 接近 8 秒
-        assertEquals(4, r.endIndex)
-        assertEquals("0:02.0 – 0:08.0（6.0 秒）", a.timeTextForTest())
-        // 起點拖過終點 → 停在終點前一個吸附點
+        r.dragForTest(0, 2_700_000) // 不再吸附到關鍵幀
+        assertEquals(2_700_000L, r.startUs)
+        assertEquals(2_700_000L, r.playheadUs) // 拖把手時指針跟著把手
+        r.dragForTest(1, 8_300_000)
+        assertEquals(8_300_000L, r.endUs)
+        assertEquals(8_300_000L, a.playheadForTest())
+        assertEquals("0:02.7 – 0:08.3（5.6 秒）", a.timeTextForTest())
+        // 起點拖過終點 → 停在終點前 0.5 秒
         r.dragForTest(0, 11_900_000)
-        assertEquals(3, r.startIndex)
-        // 終點拖到起點之前 → 停在起點後一個吸附點
+        assertEquals(8_300_000L - 500_000L, r.startUs)
+        // 終點拖到起點之前 → 停在起點後 0.5 秒
         r.dragForTest(1, 0)
-        assertEquals(4, r.endIndex)
-        assertTrue(r.startIndex < r.endIndex)
+        assertEquals(r.startUs + 500_000L, r.endUs)
+        assertTrue(r.startUs < r.endUs)
         // 終點可以停在影片結尾
         r.dragForTest(1, 12 * sec)
-        assertEquals(6, r.endIndex)
+        assertEquals(12 * sec, r.endUs)
+    }
+
+    @Test fun middleTouchMovesPlayheadOnlyInsideRange() {
+        val a = launch()
+        val r = a.rangeForTest()
+        r.layout(0, 0, 1000, 200)
+        r.dragForTest(0, 2 * sec)
+        r.dragForTest(1, 10 * sec)
+        r.touchForTest(6 * sec)
+        assertEquals(6 * sec, r.playheadUs)
+        assertEquals(6 * sec, a.playheadForTest())
+        assertEquals(2 * sec, r.startUs)
+        assertEquals(10 * sec, r.endUs)
+        // 拖曳指針
+        r.touchForTest(5 * sec, 7_500_000)
+        assertEquals(7_500_000L, r.playheadUs)
+        // 範圍與時間文字不變
+        assertEquals("0:02.0 – 0:10.0（8.0 秒）", a.timeTextForTest())
+    }
+
+    @Test fun touchZonesPickHandlesNearHandles() {
+        val a = launch()
+        val r = a.rangeForTest()
+        r.layout(0, 0, 1000, 200)
+        r.dragForTest(0, 3 * sec)
+        r.dragForTest(1, 9 * sec)
+        r.touchForTest(3 * sec, 4 * sec) // 從左把手開始拖
+        assertEquals(4 * sec, r.startUs)
+        r.touchForTest(9 * sec, 8 * sec) // 從右把手開始拖
+        assertEquals(8 * sec, r.endUs)
     }
 
     @Test fun doneStoresTrimAndReentryRestoresHandles() {
         val a = launch()
         val r = a.rangeForTest()
-        r.dragForTest(0, 2 * sec)
+        r.dragForTest(0, 2_300_000)
         r.dragForTest(1, 10 * sec)
         btn(a, "完成").performClick()
         assertTrue(a.isFinishing)
         val t = EditStore.getTrim(video.id)!!
-        assertEquals(2 * sec, t.startUs)
+        assertEquals(2_300_000L, t.startUs)
         assertEquals(10 * sec, t.endUs)
         assertEquals(12 * sec, t.durationUs)
         assertEquals(cache.absolutePath, t.cachePath)
 
         val b = launch()
-        assertEquals(1, b.rangeForTest().startIndex)
-        assertEquals(5, b.rangeForTest().endIndex)
-        assertEquals("0:02.0 – 0:10.0（8.0 秒）", b.timeTextForTest())
+        assertEquals(2_300_000L, b.rangeForTest().startUs)
+        assertEquals(10 * sec, b.rangeForTest().endUs)
+        assertEquals(2_300_000L, b.rangeForTest().playheadUs)
+        assertEquals("0:02.3 – 0:10.0（7.7 秒）", b.timeTextForTest())
     }
 
     @Test fun cancelDiscardsSessionEdits() {
         EditStore.setTrim(video.id, TrimSpec(2 * sec, 10 * sec, 12 * sec, cache.absolutePath))
         val a = launch()
         a.rangeForTest().dragForTest(0, 6 * sec)
-        assertEquals(3, a.rangeForTest().startIndex)
+        assertEquals(6 * sec, a.rangeForTest().startUs)
         btn(a, "取消").performClick()
         assertTrue(a.isFinishing)
         assertEquals(2 * sec, EditStore.getTrim(video.id)!!.startUs)
@@ -166,19 +180,19 @@ class VideoTrimRobolectricTest {
         EditStore.setTrim(video.id, TrimSpec(2 * sec, 10 * sec, 12 * sec, cache.absolutePath))
         val a = launch()
         btn(a, "重設").performClick()
-        assertEquals(0, a.rangeForTest().startIndex)
-        assertEquals(6, a.rangeForTest().endIndex)
+        assertEquals(0L, a.rangeForTest().startUs)
+        assertEquals(12 * sec, a.rangeForTest().endUs)
         // 重設後按取消：保留原本的裁切
         assertNotNull(EditStore.getTrim(video.id))
         btn(a, "完成").performClick()
         assertNull(EditStore.getTrim(video.id))
     }
 
-    @Test fun noKeyframesShowsMessageAndFallbackPoints() {
-        VideoTrimmer.sourceFactory = { FakeSource(noSync = true) }
+    @Test fun unknownDurationDoesNotEnableDoneUntilKnown() {
+        VideoTrimmer.durationReader = { 0L }
         val a = launch()
-        assertEquals(listOf(0L, 12 * sec), a.pointsForTest())
-        assertTrue(a.messageForTest(), a.messageForTest().contains("找不到關鍵幀"))
+        // Robolectric 不會準備 MediaPlayer，長度仍未知
+        assertFalse(a.doneEnabledForTest())
     }
 
     @Test fun editorAvoidsSystemBars() {

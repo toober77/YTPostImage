@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -37,8 +38,18 @@ class VideoPlayerActivity : Activity() {
     /** 準備好後是否自動播放（從背景回來時，若原本暫停就不自動播放）。 */
     private var startWhenPrepared = true
 
+    /** 已儲存的裁切（v1.10.0）：只播 [trimStartMs, trimEndMs]。 */
+    private var trimmed = false
+    private var trimStartMs = 0
+    private var trimEndMs = 0
+    private var localFile: java.io.File? = null
+    private var mediaPlayer: MediaPlayer? = null
+    internal var sourceForTest: String = ""
+        private set
+
     companion object {
         const val EXTRA_URL = "video_url"
+        const val EXTRA_ID = "video_id"
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -46,6 +57,17 @@ class VideoPlayerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra(EXTRA_URL)
+        val id = intent.getStringExtra(EXTRA_ID)
+        val trim = id?.let { EditStore.getTrim(it) }?.takeIf { !it.isFull && it.endUs > it.startUs }
+        if (trim != null && id != null) {
+            trimmed = true
+            trimStartMs = (trim.startUs / 1000L).toInt().coerceAtLeast(0)
+            trimEndMs = (trim.endUs / 1000L).toInt()
+            resumePosition = trimStartMs
+            val cached = EditStore.cachedVideo(id)
+                ?: trim.cachePath?.let { java.io.File(it) }?.takeIf { it.isFile && it.length() > 0 }
+            localFile = cached
+        }
         SystemBarInsets.enableEdgeToEdge(this)
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         // 控制項（關閉、播放／暫停、進度、時間）放在獨立的覆蓋層，依系統列 insets 加 padding，避免被狀態列／導航列蓋住；
@@ -114,7 +136,7 @@ class VideoPlayerActivity : Activity() {
                 override fun onStartTrackingTouch(sb: SeekBar?) { userSeeking = true }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     userSeeking = false
-                    if (prepared) video.seekTo(progressToMs(sb?.progress ?: 0))
+                    if (prepared) seekVideo(progressToMs(sb?.progress ?: 0))
                 }
             })
         }
@@ -129,17 +151,31 @@ class VideoPlayerActivity : Activity() {
 
         if (url.isNullOrBlank()) { showError(); return }
         video.setOnPreparedListener { mp ->
+            mediaPlayer = mp
             prepared = true
             loadingBox.visibility = View.GONE
             mp.isLooping = false
             // 依影片比例調整 VideoView 大小（置中、保留黑邊）
             fitVideo(mp.videoWidth, mp.videoHeight)
-            if (resumePosition > 0) video.seekTo(resumePosition)
+            if (trimmed) {
+                val dur = video.duration
+                if (dur > 0) {
+                    trimStartMs = trimStartMs.coerceIn(0, dur)
+                    trimEndMs = trimEndMs.coerceIn(trimStartMs, dur)
+                }
+                if (trimEndMs <= trimStartMs) trimmed = false
+            }
+            if (trimmed) {
+                seekVideo(resumePosition.coerceIn(trimStartMs, trimEndMs))
+            } else if (resumePosition > 0) video.seekTo(resumePosition)
             if (startWhenPrepared) video.start()
             updatePlayIcon()
             ui.post(tick)
         }
-        video.setOnCompletionListener { updatePlayIcon(); seek.progress = seek.max }
+        video.setOnCompletionListener {
+            updatePlayIcon(); seek.progress = seek.max
+            if (trimmed) updateTime(trimEndMs, video.duration)
+        }
         video.setOnErrorListener { _, _, _ -> showError(); true }
         video.setOnInfoListener { _, what, _ ->
             when (what) {
@@ -149,8 +185,16 @@ class VideoPlayerActivity : Activity() {
             false
         }
         try {
-            // 帶上與下載相同的誠實 UA
-            video.setVideoURI(Uri.parse(url), mapOf("User-Agent" to YouTubeClient.IG_USER_AGENT))
+            val local = localFile
+            if (local != null) {
+                // 已裁切且有編輯器下載的快取：直接播本地檔
+                sourceForTest = local.absolutePath
+                video.setVideoPath(local.absolutePath)
+            } else {
+                // 帶上與下載相同的誠實 UA
+                sourceForTest = url
+                video.setVideoURI(Uri.parse(url), mapOf("User-Agent" to YouTubeClient.IG_USER_AGENT))
+            }
         } catch (_: Throwable) {
             showError()
         }
@@ -161,21 +205,52 @@ class VideoPlayerActivity : Activity() {
         override fun run() {
             if (prepared && !userSeeking) {
                 val pos = video.currentPosition
-                val dur = video.duration
-                if (dur > 0) seek.progress = (pos.toLong() * seek.max / dur).toInt()
-                updateTime(pos, dur)
-                updatePlayIcon()
+                if (trimmed && pos >= trimEndMs - 30 && video.isPlaying) {
+                    // 到裁切終點：暫停並停在終點
+                    video.pause()
+                    seekVideo(trimEndMs)
+                    seek.progress = seek.max
+                    updateTime(trimEndMs, video.duration)
+                    updatePlayIcon()
+                } else if (trimmed) {
+                    val span = (trimEndMs - trimStartMs).coerceAtLeast(1)
+                    val rel = (pos - trimStartMs).coerceIn(0, span)
+                    seek.progress = (rel.toLong() * seek.max / span).toInt()
+                    updateTime(pos, video.duration)
+                    updatePlayIcon()
+                } else {
+                    val dur = video.duration
+                    if (dur > 0) seek.progress = (pos.toLong() * seek.max / dur).toInt()
+                    updateTime(pos, dur)
+                    updatePlayIcon()
+                }
             }
-            ui.postDelayed(this, 300)
+            ui.postDelayed(this, if (trimmed) 50 else 300)
         }
     }
 
+    private fun seekVideo(ms: Int) {
+        val mp = mediaPlayer
+        if (trimmed && mp != null && Build.VERSION.SDK_INT >= 26) mp.seekTo(ms.toLong(), MediaPlayer.SEEK_CLOSEST) else video.seekTo(ms)
+    }
+
     private fun progressToMs(p: Int): Int {
+        if (trimmed) {
+            val span = (trimEndMs - trimStartMs).coerceAtLeast(0)
+            return trimStartMs + (p.toLong() * span / seek.max).toInt()
+        }
         val dur = video.duration
         return if (dur > 0) (p.toLong() * dur / seek.max).toInt() else 0
     }
 
     private fun updateTime(pos: Int, dur: Int) {
+        if (trimmed) {
+            val span = (trimEndMs - trimStartMs).coerceAtLeast(0)
+            val rel = (pos - trimStartMs).coerceIn(0, span)
+            fun f(ms: Int): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
+            time.text = "${f(rel)} / ${f(span)}"
+            return
+        }
         fun f(ms: Int): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
         time.text = "${f(pos)} / ${f(dur)}"
     }
@@ -197,7 +272,9 @@ class VideoPlayerActivity : Activity() {
     private fun togglePlay() {
         if (!prepared) return
         if (video.isPlaying) video.pause() else {
-            if (video.duration > 0 && video.currentPosition >= video.duration - 50) video.seekTo(0)
+            if (trimmed) {
+                if (video.currentPosition >= trimEndMs - 50 || video.currentPosition < trimStartMs) seekVideo(trimStartMs)
+            } else if (video.duration > 0 && video.currentPosition >= video.duration - 50) video.seekTo(0)
             video.start()
         }
         updatePlayIcon()
@@ -222,8 +299,15 @@ class VideoPlayerActivity : Activity() {
         if (prepared && resumeAfterPause) video.start()
     }
 
+    internal fun trimmedForTest() = trimmed
+    internal fun trimWindowForTest() = trimStartMs to trimEndMs
+    internal fun progressToMsForTest(p: Int) = progressToMs(p)
+    internal fun timeTextForTest() = time.text.toString()
+    internal fun seekBarForTest() = seek
+
     override fun onDestroy() {
         ui.removeCallbacks(tick)
+        mediaPlayer = null
         try { video.stopPlayback() } catch (_: Throwable) {}
         super.onDestroy()
     }

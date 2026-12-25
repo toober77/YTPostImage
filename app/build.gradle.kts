@@ -14,8 +14,8 @@ android {
         applicationId = "com.github.toober77.ytpostimage"
         minSdk = 28
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.9.2"
+        versionCode = 16
+        versionName = "1.10.0"
     }
     signingConfigs {
         create("release") {
@@ -56,6 +56,10 @@ android {
 }
 dependencies {
     implementation("androidx.core:core:1.15.0")
+    // 影片連續精準裁切（v1.10.0）
+    implementation("androidx.media3:media3-transformer:1.5.1")
+    implementation("androidx.media3:media3-common:1.5.1")
+    implementation("androidx.media3:media3-effect:1.5.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }

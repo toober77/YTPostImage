@@ -62,6 +62,7 @@ object SaveNotifications {
     fun bytesSuffix(ctx: Context, p: SaveProgress): String {
         fun mb(b: Long) = if (b >= 1048576) "%.1f MB".format(b / 1048576.0) else "%.0f KB".format(b / 1024.0)
         return when {
+            p.trimPercent >= 0 -> "　" + ctx.getString(R.string.dlg_trimming, p.trimPercent)
             p.editing -> "　" + ctx.getString(R.string.dlg_editing)
             p.totalBytes > 0 -> "　" + ctx.getString(R.string.dlg_bytes_total, mb(p.bytes), mb(p.totalBytes), p.percent)
             p.bytes > 0 -> "　" + ctx.getString(R.string.dlg_bytes, mb(p.bytes))

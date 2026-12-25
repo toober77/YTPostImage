@@ -4,7 +4,6 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -21,8 +20,9 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * 影片裁切編輯器（v1.8.0）：先把影片下載到快取，掃描關鍵幀，雙把手吸附到關鍵幀。
- * 「完成」只把裁切設定存進 [EditStore]，按「儲存」時才真正無損裁切。
+ * 影片裁切編輯器（v1.8.0；v1.10.0 改為連續裁切）：先把影片下載到快取，雙把手可停在任意時間；
+ * 兩把手中間可點擊／拖曳白色播放指針調整預覽進度，播放只播 [起點, 終點]。
+ * 「完成」只把裁切設定存進 [EditStore]，按「儲存」時才用 Media3 Transformer 精準裁切。
  */
 class VideoTrimActivity : Activity(), TextureView.SurfaceTextureListener {
     companion object {
@@ -50,12 +50,13 @@ class VideoTrimActivity : Activity(), TextureView.SurfaceTextureListener {
     private var player: MediaPlayer? = null
     private var prepared = false
     private var file: File? = null
-    private var points: List<Long> = listOf(0L, 0L)
     private var durationUs = 0L
     private var ready = false
     @Volatile private var cancelled = false
     private var ctl: TransferControl? = null
     private var previewing = false
+    /** 目前預覽指針位置（微秒）。 */
+    private var playheadUs = 0L
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density + 0.5f).toInt()
 
@@ -117,7 +118,8 @@ class VideoTrimActivity : Activity(), TextureView.SurfaceTextureListener {
         range = TrimRangeView(this).apply {
             tag = "trim_range"
             isEnabled = false
-            onHandleChanged = { which, idx, _ -> onHandle(which, idx) }
+            onRangeChanged = { which, t, _ -> onHandle(which, t) }
+            onPlayheadChanged = { t, _ -> onPlayhead(t) }
         }
         root.addView(range, LinearLayout.LayoutParams(-1, dp(72)).apply { leftMargin = dp(12); rightMargin = dp(12) })
 
@@ -148,41 +150,35 @@ class VideoTrimActivity : Activity(), TextureView.SurfaceTextureListener {
                     f = VideoCache.getOrDownload(this, img.id, url, c)
                 }
                 if (cancelled) return@execute
-                ui.post { if (!isDestroyed) loadingText.text = getString(R.string.trim_scanning) }
-                val scan = try { VideoTrimmer.scanKeyframes(f.absolutePath) } catch (_: Throwable) { KeyframeScan(emptyList(), 0L, false) }
-                ui.post { if (!isDestroyed && !cancelled) onLoaded(f, scan) }
+                val dur = try { VideoTrimmer.durationReader(f) } catch (_: Throwable) { 0L }
+                ui.post { if (!isDestroyed && !cancelled) onLoaded(f, dur) }
             } catch (e: Throwable) {
                 ui.post { if (!isDestroyed && !cancelled) showError(getString(R.string.trim_load_failed)) }
             }
         }
     }
 
-    private fun onLoaded(f: File, scan: KeyframeScan) {
+    private fun onLoaded(f: File, dur: Long) {
         file = f
-        var dur = scan.durationUs
+        durationUs = dur.coerceAtLeast(0L)
+        infoText.text = getString(R.string.trim_hint)
+        if (durationUs > 0L) applyDuration(durationUs)
+        openPlayer(f)
+    }
+
+    /** 已知長度後設定時間軸並還原先前儲存的裁切。 */
+    private fun applyDuration(dur: Long) {
         durationUs = dur
-        points = TrimMath.snapPoints(if (scan.syncFound) scan.keyframesUs else emptyList(), dur)
-        if (!scan.syncFound) {
-            message.text = getString(R.string.trim_no_keyframes)
-            message.visibility = View.VISIBLE
-        } else {
-            infoText.text = getString(R.string.trim_keyframes_n, scan.keyframesUs.size)
-        }
-        // 還原先前儲存的裁切
         val prev = EditStore.getTrim(img.id)
-        var s = 0
-        var e = points.size - 1
-        if (prev != null) {
-            s = TrimMath.snapStart(points, prev.startUs, points.size - 1)
-            e = TrimMath.snapEnd(points, prev.endUs, s)
-        }
-        range.setPoints(points, s, e)
+        val s = prev?.startUs ?: 0L
+        val e = prev?.endUs ?: dur
+        range.setDuration(dur, s, e)
         range.isEnabled = true
-        // 掃描完成就能按「完成」（不必等播放器準備好）
+        playheadUs = range.startUs
+        // 讀到長度就能按「完成」（不必等播放器準備好）
         ready = true
         doneBtn.isEnabled = true
         updateTimeText()
-        openPlayer(f)
     }
 
     private fun openPlayer(f: File) {
@@ -194,15 +190,12 @@ class VideoTrimActivity : Activity(), TextureView.SurfaceTextureListener {
             mp.setDataSource(f.absolutePath)
             mp.setOnPreparedListener {
                 prepared = true
-                if (durationUs <= 0L) {
-                    durationUs = it.duration * 1000L
-                    points = TrimMath.snapPoints(points.dropLast(1), durationUs)
-                    range.setPoints(points, range.startIndex, points.size - 1)
-                }
+                if (durationUs <= 0L && it.duration > 0) applyDuration(it.duration * 1000L)
                 loadingBox.visibility = View.GONE
                 playBtn.isEnabled = true
                 fitVideo(it.videoWidth, it.videoHeight)
-                seekTo(points[range.startIndex])
+                seekTo(range.startUs)
+                range.setPlayhead(range.startUs)
                 updateTimeText()
             }
             mp.setOnErrorListener { _, _, _ -> loadingBox.visibility = View.GONE; true }
@@ -235,40 +228,50 @@ class VideoTrimActivity : Activity(), TextureView.SurfaceTextureListener {
         val mp = player ?: return
         if (!prepared) return
         try {
-            val ms = us / 1000L
-            if (Build.VERSION.SDK_INT >= 26) {
-                mp.seekTo(ms, if (us >= durationUs) MediaPlayer.SEEK_CLOSEST else MediaPlayer.SEEK_CLOSEST_SYNC)
-            } else mp.seekTo(ms.toInt())
+            // 連續裁切：跳到最接近的畫面（minSdk 28，一定支援）
+            mp.seekTo(us / 1000L, MediaPlayer.SEEK_CLOSEST)
         } catch (_: Throwable) {}
     }
 
-    private fun onHandle(which: Int, idx: Int) {
+    private fun onHandle(which: Int, t: Long) {
         stopPreview()
-        seekTo(points[idx])
+        // 指針跟著被拖的把手，預覽顯示該把手位置的畫面
+        playheadUs = t
+        range.setPlayhead(t)
+        seekTo(t)
+        updateTimeText()
+    }
+
+    private fun onPlayhead(t: Long) {
+        stopPreview()
+        playheadUs = t
+        seekTo(t)
         updateTimeText()
     }
 
     private fun updateTimeText() {
-        val s = points[range.startIndex]
-        val e = points[range.endIndex]
-        timeText.text = TrimMath.rangeText(s, e)
+        timeText.text = TrimMath.rangeText(range.startUs, range.endUs)
     }
 
     private val previewTick = object : Runnable {
         override fun run() {
             val mp = player ?: return
             if (!previewing) return
-            val endMs = points[range.endIndex] / 1000L
+            val endMs = range.endUs / 1000L
             val pos = try { mp.currentPosition.toLong() } catch (_: Throwable) { 0L }
-            if (pos >= endMs - 20) {
+            if (pos >= endMs - 25) {
                 // 到終點：停在終點
                 try { mp.pause() } catch (_: Throwable) {}
                 previewing = false
                 updatePlayLabel()
-                seekTo(points[range.endIndex])
+                seekTo(range.endUs)
+                playheadUs = range.endUs
+                range.setPlayhead(range.endUs)
                 return
             }
-            ui.postDelayed(this, 40)
+            playheadUs = TrimMath.clampPlayhead(pos * 1000L, range.startUs, range.endUs)
+            range.setPlayhead(playheadUs)
+            ui.postDelayed(this, 33)
         }
     }
 
@@ -277,8 +280,15 @@ class VideoTrimActivity : Activity(), TextureView.SurfaceTextureListener {
         if (!prepared) return
         if (previewing) { stopPreview(); return }
         try {
-            val posUs = mp.currentPosition * 1000L
-            if (posUs < points[range.startIndex] || posUs >= points[range.endIndex] - 20_000L) seekTo(points[range.startIndex])
+            // 只播 [起點, 終點]：指針在區間內（離終點至少 50ms）就從指針開始，否則從起點開始
+            val p = TrimMath.clampPlayhead(playheadUs, range.startUs, range.endUs)
+            if (p >= range.startUs && p < range.endUs - 50_000L && playheadUs == p) {
+                seekTo(p)
+            } else {
+                seekTo(range.startUs)
+                playheadUs = range.startUs
+                range.setPlayhead(range.startUs)
+            }
             mp.start()
             previewing = true
             ui.post(previewTick)
@@ -302,16 +312,18 @@ class VideoTrimActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun resetRange() {
         if (!ready && file == null) return
         stopPreview()
-        range.setRange(0, points.size - 1)
+        range.setRange(0, durationUs)
+        playheadUs = 0L
+        range.setPlayhead(0L)
         // 只重設畫面上的把手；按「完成」才會清掉已儲存的裁切，按「取消」則保留
-        seekTo(points[0])
+        seekTo(0L)
         updateTimeText()
     }
 
     private fun finishWithTrim() {
         if (file == null) return
-        val s = points[range.startIndex]
-        val e = points[range.endIndex]
+        val s = range.startUs
+        val e = range.endUs
         EditStore.setTrim(img.id, TrimSpec(s, e, durationUs, file?.absolutePath))
         setResult(RESULT_OK)
         finish()
@@ -361,7 +373,9 @@ class VideoTrimActivity : Activity(), TextureView.SurfaceTextureListener {
     // ---------------- 測試 ----------------
     internal fun rangeForTest() = range
     internal fun timeTextForTest() = timeText.text.toString()
-    internal fun pointsForTest() = points
+    internal fun durationForTest() = durationUs
+    internal fun playheadForTest() = playheadUs
+    internal fun infoTextForTest() = infoText.text.toString()
     internal fun messageForTest() = message.text.toString()
     internal fun doneEnabledForTest() = doneBtn.isEnabled
     internal fun resetForTest() = resetRange()

@@ -44,8 +44,8 @@ class UpdateRobolectricTest {
     private val prefs get() = RuntimeEnvironment.getApplication().getSharedPreferences("updates", 0)
 
     @Before fun setup() {
-        srv = TinyHttpServer(mapOf("/dl/YTPostImage-v1.10.0.apk" to ("application/vnd.android.package-archive" to apk)))
-        srv.put("/latest", "application/json", releaseJson("v1.10.0"))
+        srv = TinyHttpServer(mapOf("/dl/YTPostImage-v1.11.0.apk" to ("application/vnd.android.package-archive" to apk)))
+        srv.put("/latest", "application/json", releaseJson("v1.11.0"))
         UpdateChecker.latestUrl = srv.url("/latest")
         prefs.edit().clear().commit()
         // Robolectric 每個測試的 cacheDir 路徑不同，但 FileProvider 會靜態快取根目錄；清掉快取避免跨測試找不到路徑
@@ -107,7 +107,7 @@ class UpdateRobolectricTest {
         waitFor { a.updateSupportForTest().updateDotVisibleForTest() }
         assertEquals(1, srv.hits["/latest"])
         assertTrue("red dot shown", a.updateSupportForTest().updateDotVisibleForTest())
-        assertEquals("v1.10.0", UpdateChecker.cachedRelease(a)!!.tag)
+        assertEquals("v1.11.0", UpdateChecker.cachedRelease(a)!!.tag)
         assertTrue(UpdateChecker.lastCheckMs(a) > 0)
         assertFalse("no dialog auto-opened", a.updateSupportForTest().updateUiForTest()!!.dialogShowingForTest())
         assertNull(ShadowDialog.getLatestDialog()?.takeIf { it.isShowing })
@@ -117,7 +117,7 @@ class UpdateRobolectricTest {
     @Test fun autoCheckObeys24hThrottleButKeepsDot() {
         // 上次檢查在 1 小時前，已快取新版
         prefs.edit().putLong("last_check", System.currentTimeMillis() - 60 * 60 * 1000)
-            .putString("tag", "v1.10.0").putString("apk_url", srv.url("/dl/YTPostImage-v1.10.0.apk")).commit()
+            .putString("tag", "v1.11.0").putString("apk_url", srv.url("/dl/YTPostImage-v1.11.0.apk")).commit()
         val a = launch()
         repeat(30) { idle(20) }
         assertNull("throttled: no request", srv.hits["/latest"])
@@ -183,7 +183,7 @@ class UpdateRobolectricTest {
         val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { u.lastManualStatus != null }
         assertEquals(1, srv.hits["/latest"])
-        assertEquals("發現新版本：v1.10.0", dialogStatus())
+        assertEquals("發現新版本：v1.11.0", dialogStatus())
         assertTrue(u.installVisibleForTest())
         assertTrue(a.updateSupportForTest().updateDotVisibleForTest())
     }
@@ -203,21 +203,21 @@ class UpdateRobolectricTest {
     private fun updatesDir() = File(RuntimeEnvironment.getApplication().cacheDir, "updates")
 
     private fun prepareNewer(a: MainActivity) {
-        UpdateChecker.cacheRelease(a, ReleaseInfo("v1.10.0", srv.url("/dl/YTPostImage-v1.10.0.apk"), apk.size.toLong(), null))
+        UpdateChecker.cacheRelease(a, ReleaseInfo("v1.11.0", srv.url("/dl/YTPostImage-v1.11.0.apk"), apk.size.toLong(), null))
     }
 
     @Test fun downloadShowsProgressThenAsksPermissionWhenNotAllowed() {
         prefs.edit().putLong("last_check", System.currentTimeMillis()).commit()
         shadowOf(RuntimeEnvironment.getApplication().packageManager).setCanRequestPackageInstalls(false)
-        srv.stall.add("/dl/YTPostImage-v1.10.0.apk")
+        srv.stall.add("/dl/YTPostImage-v1.11.0.apk")
         srv.stallAfter = 100_000
         val a = launch()
         prepareNewer(a)
         openDialog(a)
-        assertEquals("有新版本：v1.10.0", dialogStatus())
+        assertEquals("有新版本：v1.11.0", dialogStatus())
         dialogButton("下載並安裝").performClick()
         val u = a.updateSupportForTest().updateUiForTest()!!
-        waitFor { u.progressShowingForTest() && srv.hits["/dl/YTPostImage-v1.10.0.apk"] != null }
+        waitFor { u.progressShowingForTest() && srv.hits["/dl/YTPostImage-v1.11.0.apk"] != null }
         assertTrue(u.progressShowingForTest())
         waitFor { dialogViews().any { it.tag == "update_progress" && (it as TextView).text.isNotEmpty() } }
         val pt = dialogViews().first { it.tag == "update_progress" } as TextView
@@ -241,7 +241,7 @@ class UpdateRobolectricTest {
         val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { UpdateChecker.pendingApk(a) != null }
         val f = UpdateChecker.pendingApk(a)!!
-        assertEquals("YTPostImage-v1.10.0.apk", f.name)
+        assertEquals("YTPostImage-v1.11.0.apk", f.name)
         assertEquals(apk.size.toLong(), f.length())
         assertTrue(dialogViews().filterIsInstance<TextView>().any { it.text.toString().contains("安裝未知應用程式") })
         assertNull(shadowOf(a).nextStartedActivity)
@@ -278,18 +278,18 @@ class UpdateRobolectricTest {
         assertEquals(Intent.ACTION_VIEW, install.action)
         assertEquals("application/vnd.android.package-archive", install.type)
         assertTrue(install.data.toString().startsWith("content://${a.packageName}.fileprovider/"))
-        assertTrue(File(updatesDir(), "YTPostImage-v1.10.0.apk").isFile)
+        assertTrue(File(updatesDir(), "YTPostImage-v1.11.0.apk").isFile)
     }
 
     @Test fun downloadErrorDeletesPartial() {
         prefs.edit().putLong("last_check", System.currentTimeMillis()).commit()
-        srv.truncate["/dl/YTPostImage-v1.10.0.apk"] = 1000
+        srv.truncate["/dl/YTPostImage-v1.11.0.apk"] = 1000
         val a = launch()
         prepareNewer(a)
         openDialog(a)
         dialogButton("下載並安裝").performClick()
         val u = a.updateSupportForTest().updateUiForTest()!!
-        waitFor { srv.hits["/dl/YTPostImage-v1.10.0.apk"] != null && !u.downloadingForTest() && !u.progressShowingForTest() }
+        waitFor { srv.hits["/dl/YTPostImage-v1.11.0.apk"] != null && !u.downloadingForTest() && !u.progressShowingForTest() }
         repeat(10) { idle(20) }
         val leftovers = updatesDir().listFiles()?.toList().orEmpty()
         assertTrue("partial deleted: $leftovers", leftovers.isEmpty())

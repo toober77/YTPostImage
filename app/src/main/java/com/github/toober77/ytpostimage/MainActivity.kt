@@ -845,12 +845,14 @@ class MainActivity : Activity() {
         if (p != null) {
             dlgFile?.text = getString(R.string.dlg_file, p.n, p.total, p.name)
             dlgBytes?.text = when {
+                p.trimPercent >= 0 -> getString(R.string.dlg_trimming, p.trimPercent)
                 p.editing -> getString(R.string.dlg_editing)
                 p.totalBytes > 0 -> getString(R.string.dlg_bytes_total, fmtSize(p.bytes), fmtSize(p.totalBytes), p.percent)
                 else -> getString(R.string.dlg_bytes, fmtSize(p.bytes))
             }
             dlgBar?.let { b ->
-                if (p.totalBytes > 0) { b.isIndeterminate = false; b.progress = p.percent } else b.isIndeterminate = true
+                if (p.trimPercent >= 0) { b.isIndeterminate = false; b.progress = p.trimPercent }
+                else if (p.totalBytes > 0) { b.isIndeterminate = false; b.progress = p.percent } else b.isIndeterminate = true
             }
             if (!st.cancelling) setStatus(getString(R.string.saving, p.n, p.total))
         }
@@ -943,7 +945,7 @@ class MainActivity : Activity() {
         val img = images.getOrNull(pos) ?: return
         val vu = img.videoUrl ?: return
         if (!img.isVideo) return
-        startActivity(Intent(this, VideoPlayerActivity::class.java).putExtra(VideoPlayerActivity.EXTRA_URL, vu))
+        startActivity(Intent(this, VideoPlayerActivity::class.java).putExtra(VideoPlayerActivity.EXTRA_URL, vu).putExtra(VideoPlayerActivity.EXTRA_ID, img.id))
     }
 
     /** 開啟影片裁切編輯器（v1.8.0）。 */
