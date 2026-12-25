@@ -160,7 +160,7 @@ class UpdateRobolectricTest {
         prefs.edit().putLong("last_check", System.currentTimeMillis()).commit()
         val a = launch()
         openDialog(a)
-        assertTrue(dialogViews().filterIsInstance<TextView>().any { it.text.toString() == "目前版本：v1.9.0" })
+        assertTrue(dialogViews().filterIsInstance<TextView>().any { it.text.toString() == "目前版本：v1.9.1" })
         dialogButton("檢查更新").performClick()
         val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { u.lastManualStatus != null }

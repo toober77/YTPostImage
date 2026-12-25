@@ -2,18 +2,18 @@
 <resources>
     <string name="app_name">YTPostImage</string>
     <string name="input_hint">貼上 YouTube 社群貼文、IG、Threads 或 FB 貼文連結</string>
-    <string name="paste_and_fetch">貼上並抓圖</string>
-    <string name="hint_idle">複製連結後按右側按鈕，或從 YouTube／Instagram／Threads／Facebook 分享過來（IG、Threads、FB 為實驗性）。</string>
+    <string name="paste_and_fetch">抓</string>
+    <string name="hint_idle">複製連結後按右側按鈕，或從 YouTube／Instagram／Threads／Facebook 分享過來。</string>
     <string name="fetching">正在讀取貼文…</string>
     <string name="found_n">找到 %1$d 張。點圖選取，點右下角鉛筆可裁切／旋轉。</string>
     <string name="found_videos">找到 %1$d 個影片</string>
     <string name="found_pics_videos">找到 %1$d 張圖片、%2$d 個影片</string>
     <string name="found_suffix">。點圖選取，點右下角鉛筆可編輯（圖片可裁切／旋轉，影片可裁切時間）。</string>
-    <string name="fetching_threads">正在讀取 Threads 貼文…（實驗性）</string>
-    <string name="err_threads_no_media">這則 Threads 貼文沒有圖片或影片（Threads 功能為實驗性）。</string>
-    <string name="err_threads_unavailable">找不到這則 Threads 貼文（可能已刪除、非公開，或 Threads 版面已變動；Threads 功能為實驗性）。</string>
+    <string name="fetching_threads">正在讀取 Threads 貼文…</string>
+    <string name="err_threads_no_media">這則 Threads 貼文沒有圖片或影片。</string>
+    <string name="err_threads_unavailable">找不到這則 Threads 貼文（可能已刪除、非公開，或 Threads 版面已變動）。</string>
     <string name="err_threads_share">無法解析這個 Threads 分享連結，請改用貼文本身的連結（threads.com/@使用者/post/…）。</string>
-    <string name="err_threads_parse">解析 Threads 貼文失敗，Threads 版面可能已變動（Threads 功能為實驗性）。</string>
+    <string name="err_threads_parse">解析 Threads 貼文失敗，Threads 版面可能已變動。</string>
     <string name="select_all">全選</string>
     <string name="select_none">全不選</string>
     <string name="save_n">儲存 %1$d 張</string>
@@ -48,10 +48,10 @@
     <string name="loading_original">載入原圖中…</string>
     <string name="err_edit_load">載入原圖失敗，請返回後再試。</string>
     <string name="badge_edited">已編輯</string>
-    <string name="fetching_ig">正在讀取 IG 貼文…（實驗性）</string>
+    <string name="fetching_ig">正在讀取 IG 貼文…</string>
     <string name="ig_skipped_videos">（有 %1$d 個影片在 IG 頁面中找不到影片檔，已略過）</string>
-    <string name="err_ig_blocked">IG 擋下來了，或這篇是私人／已刪除貼文（IG 功能為實驗性）。</string>
-    <string name="err_ig_video">這篇 IG 影片貼文在頁面中找不到可下載的影片檔（可能是 IG 版面變動，IG 功能為實驗性）。</string>
+    <string name="err_ig_blocked">IG 擋下來了，或這篇是私人／已刪除貼文。</string>
+    <string name="err_ig_video">這篇 IG 影片貼文在頁面中找不到可下載的影片檔（可能是 IG 版面變動）。</string>
     <string name="saving_bytes_total">（影片 %1$s / %2$s MB）</string>
     <string name="saving_bytes">（影片 %1$s MB）</string>
     <string name="saved_videos_only">已儲存 %1$d 個影片到「影片/YTPostImage」</string>
@@ -61,12 +61,12 @@
     <string name="player_play_pause">播放／暫停</string>
     <string name="play_video">播放影片</string>
     <string name="player_loading">載入影片中…</string>
-    <string name="fetching_fb">正在讀取 FB 貼文…（實驗性）</string>
+    <string name="fetching_fb">正在讀取 FB 貼文…</string>
     <string name="fb_more">（FB 只提供前 %1$d 張，其餘 %2$d 張無法取得）</string>
     <string name="err_fb_login">這個 FB 連結需要登入或不是公開貼文，無法抓取。</string>
-    <string name="err_fb_copyright">這段 FB 影片因版權限制無法嵌入，無法下載（FB 功能為實驗性）。</string>
-    <string name="err_fb_unavailable">找不到這則 FB 貼文（可能已刪除、非公開，或 FB 版面已變動；FB 功能為實驗性）。</string>
-    <string name="err_fb_no_media">這則 FB 貼文沒有可下載的圖片或影片（可能是純文字、連結預覽或 FB 版面已變動；FB 功能為實驗性）。</string>
+    <string name="err_fb_copyright">這段 FB 影片因版權限制無法嵌入，無法下載。</string>
+    <string name="err_fb_unavailable">找不到這則 FB 貼文（可能已刪除、非公開，或 FB 版面已變動）。</string>
+    <string name="err_fb_no_media">這則 FB 貼文沒有可下載的圖片或影片（可能是純文字、連結預覽或 FB 版面已變動）。</string>
     <!-- v1.7.0 -->
     <string name="reason_timeout">下載逾時</string>
     <string name="channel_progress">儲存進度</string>

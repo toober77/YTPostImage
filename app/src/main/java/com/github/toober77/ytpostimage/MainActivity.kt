@@ -142,7 +142,7 @@ class MainActivity : Activity() {
         }
         // edge-to-edge：系統列＋缺口＋鍵盤（輸入框在上方；鍵盤打開時底部按鈕仍要在鍵盤上方）
         SystemBarInsets.pad(root, includeIme = true)
-        // 上列：左邊（輸入框＋提示），右邊（貼上並抓圖）
+        // 上列：左邊（輸入框＋提示），右邊（「抓」按鈕）
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         input = EditText(this).apply {
@@ -176,7 +176,7 @@ class MainActivity : Activity() {
             text = getString(R.string.paste_and_fetch)
             textSize = 14f
             minHeight = 0; minimumHeight = dp(44)
-            minWidth = 0; minimumWidth = dp(72)
+            minWidth = 0; minimumWidth = dp(56)
             setPadding(dp(10), 0, dp(10), 0)
             setOnClickListener { pasteAndFetch() }
         }
