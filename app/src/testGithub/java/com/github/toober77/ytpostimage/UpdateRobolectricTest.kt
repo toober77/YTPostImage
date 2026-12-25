@@ -149,6 +149,10 @@ class UpdateRobolectricTest {
         assertFalse(a.isFinishing)
     }
 
+    /** 目前安裝版本（從 packageManager 讀，升版時不用改測試；AGP 8 預設不產生 BuildConfig）。 */
+    private fun currentVersionName(a: MainActivity): String =
+        a.packageManager.getPackageInfo(a.packageName, 0).versionName ?: "?"
+
     private fun openDialog(a: MainActivity) {
         a.window.decorView.findViewWithTag<View>("update_button").performClick()
         idle()
@@ -160,7 +164,7 @@ class UpdateRobolectricTest {
         prefs.edit().putLong("last_check", System.currentTimeMillis()).commit()
         val a = launch()
         openDialog(a)
-        assertTrue(dialogViews().filterIsInstance<TextView>().any { it.text.toString() == "目前版本：v1.9.1" })
+        assertTrue(dialogViews().filterIsInstance<TextView>().any { it.text.toString() == "目前版本：v${currentVersionName(a)}" })
         dialogButton("檢查更新").performClick()
         val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { u.lastManualStatus != null }
