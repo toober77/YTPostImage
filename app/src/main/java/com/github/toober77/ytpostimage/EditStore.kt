@@ -9,6 +9,26 @@ object EditStore {
     private var originalBytes = 0L
     private const val MAX_CACHE = 96L * 1024 * 1024
 
+    // ---- 影片裁切（v1.8.0）----
+    private val trims = HashMap<String, TrimSpec>()
+    /** 已下載到 App 快取的影片檔（影片 id → 檔案）。 */
+    private val videoFiles = HashMap<String, java.io.File>()
+
+    @Synchronized fun getTrim(id: String): TrimSpec? = trims[id]
+    @Synchronized fun setTrim(id: String, t: TrimSpec?) { if (t == null || !t.isTrimmed) trims.remove(id) else trims[id] = t }
+    @Synchronized fun hasTrim(id: String) = trims.containsKey(id)
+
+    /** 已快取且存在的影片檔；沒有回傳 null。 */
+    @Synchronized fun cachedVideo(id: String): java.io.File? = videoFiles[id]?.takeIf { it.isFile && it.length() > 0 }
+    @Synchronized fun setCachedVideo(id: String, f: java.io.File) { videoFiles[id] = f }
+
+    /** 刪除所有影片快取檔（載入新貼文時呼叫）。 */
+    @Synchronized fun clearVideoCache() {
+        videoFiles.values.forEach { try { it.delete() } catch (_: Throwable) {} }
+        videoFiles.clear()
+        trims.clear()
+    }
+
     /** 目前顯示的圖片（編輯器用 id 取回完整資訊，IG 圖片需要簽章網址）。 */
     @Synchronized fun registerImages(list: List<PostImage>) { images.clear(); list.forEach { images[it.id] = it } }
     @Synchronized fun image(id: String): PostImage? = images[id]
@@ -33,6 +53,7 @@ object EditStore {
         images.clear()
         originals.clear()
         originalBytes = 0
+        clearVideoCache()
     }
 
     @Synchronized private fun cached(id: String) = originals[id]

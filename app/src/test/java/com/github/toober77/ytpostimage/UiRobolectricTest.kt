@@ -663,7 +663,7 @@ class UiRobolectricTest {
             val plays = views.filter { it.javaClass.simpleName == "PlayBadge" && it.visibility == View.VISIBLE }
             assertEquals("one play icon for one video", 1, plays.size)
             val edits = editButtons(a.window.decorView).filter { it.visibility == View.VISIBLE }
-            assertEquals("edit buttons only on 3 photos", 3, edits.size)
+            assertEquals("edit buttons on 3 photos + 1 video (v1.8.0)", 4, edits.size)
             // 影片縮圖保持封面比例 575/720
             assertEquals(575.0 / 720, a.cellAspectForTest(0), 1e-2)
             assertEquals(1638.0 / 2048, a.cellAspectForTest(1), 1e-2)
@@ -747,7 +747,7 @@ class UiRobolectricTest {
             assertNull("images have no resolution badge", a.videoBadgeForTest(2))
             val views = allViews(a.window.decorView)
             assertEquals(2, views.filter { it.javaClass.simpleName == "PlayBadge" && it.visibility == View.VISIBLE }.size)
-            assertEquals("edit button only on the photo", 1, editButtons(a.window.decorView).count { it.visibility == View.VISIBLE })
+            assertEquals("edit button on the photo and both videos (v1.8.0)", 3, editButtons(a.window.decorView).count { it.visibility == View.VISIBLE })
             val dir = File(System.getenv("YTPOST_SHOTS_V150") ?: "/workspace/release/YTPostImage-v1.5.0-screens").apply { mkdirs() }
             val v = a.window.decorView
             val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)

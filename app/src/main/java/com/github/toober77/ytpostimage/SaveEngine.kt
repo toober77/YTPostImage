@@ -1,6 +1,7 @@
 package com.github.toober77.ytpostimage
 
 import android.content.Context
+import java.io.File
 import java.io.IOException
 
 /** 儲存進度（v1.7.0）：第幾個／共幾個、檔名、這個檔案已下載位元組／總位元組（未知為 -1）。 */
@@ -56,14 +57,56 @@ object SaveEngine {
             try {
                 if (img.isVideo) {
                     val vu = img.videoUrl ?: throw IOException("no video url")
+                    val trim = item.trim
                     val phase = intArrayOf(0)
                     try {
-                        ImageSaver.saveVideoStream(ctx, baseName) { out ->
-                            phase[0] = 1
-                            YouTubeClient.downloadTo(vu, out, ctl)
+                        if (trim != null && trim.isTrimmed) {
+                            // 已裁切（v1.8.0）：重用編輯器下載的快取，沒有才下載到快取；無損裁切後寫入相簿
+                            val src = VideoCache.getOrDownload(ctx, img.id, vu, ctl)
+                            stage = Stage.EDIT
+                            listener.onProgress(SaveProgress(job.id, n + 1, total, baseName, 0, -1, editing = true))
+                            val tmp = File.createTempFile("trim_", ".mp4", ctx.cacheDir)
+                            try {
+                                VideoTrimmer.trim(src, tmp, trim.startUs, trim.endUs, trim.durationUs) { isCancelled() || cancelled }
+                                stage = Stage.STORAGE
+                                ImageSaver.saveVideoStream(ctx, baseName) { out ->
+                                    tmp.inputStream().use { inp ->
+                                        val buf = ByteArray(64 * 1024)
+                                        while (true) {
+                                            ctl.check()
+                                            val r = inp.read(buf)
+                                            if (r < 0) break
+                                            out.write(buf, 0, r)
+                                        }
+                                    }
+                                }
+                            } finally {
+                                tmp.delete()
+                            }
+                        } else {
+                            val cached = EditStore.cachedVideo(img.id)
+                            ImageSaver.saveVideoStream(ctx, baseName) { out ->
+                                phase[0] = 1
+                                if (cached != null) {
+                                    // 編輯器已下載過：直接用快取，不再下載
+                                    cached.inputStream().use { inp ->
+                                        val buf = ByteArray(64 * 1024)
+                                        while (true) {
+                                            ctl.check()
+                                            val r = inp.read(buf)
+                                            if (r < 0) break
+                                            out.write(buf, 0, r)
+                                        }
+                                    }
+                                } else {
+                                    YouTubeClient.downloadTo(vu, out, ctl)
+                                }
+                            }
                         }
                     } catch (e: Throwable) {
-                        stage = if (phase[0] == 1) Stage.DOWNLOAD else Stage.STORAGE
+                        // 下載途中失敗 → 下載失敗；裁切失敗 → 套用編輯失敗；寫入相簿失敗 → 儲存階段
+                        if (stage != Stage.EDIT) stage = if (trim != null && trim.isTrimmed) Stage.DOWNLOAD
+                            else if (phase[0] == 1) Stage.DOWNLOAD else Stage.STORAGE
                         throw e
                     }
                     savedName = baseName

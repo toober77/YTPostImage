@@ -295,7 +295,7 @@ class MainActivity : Activity() {
             setPadding(dp(9), dp(9), dp(9), dp(9))
             contentDescription = getString(R.string.edit)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xCC1E1E1E.toInt()); setStroke(dp(1), 0x55FFFFFF) }
-            setOnClickListener { openEditor(pos) }
+            setOnClickListener { if (images.getOrNull(pos)?.isVideo == true) openTrimEditor(pos) else openEditor(pos) }
         }
         /**
          * 影片縮圖中央的播放按鈕（只有影片顯示）。可點：開啟 App 內預覽播放器，且不會切換選取。
@@ -335,9 +335,18 @@ class MainActivity : Activity() {
             (check.background as GradientDrawable).setColor(if (on) 0xFFD32F2F.toInt() else 0x99000000.toInt())
             dim.visibility = if (on) View.GONE else View.VISIBLE
             val video = images[pos].isVideo
-            badge.visibility = if (!video && EditStore.hasEdit(images[pos].id)) View.VISIBLE else View.GONE
-            // 影片：沒有編輯鈕，中央顯示播放圖示
-            edit.visibility = if (video) View.GONE else View.VISIBLE
+            val trim = if (video) EditStore.getTrim(images[pos].id) else null
+            if (trim != null) badge.text = getString(R.string.badge_trimmed, TrimMath.formatSeconds(trim.lengthUs))
+            else badge.text = getString(R.string.badge_edited)
+            badge.visibility = if ((!video && EditStore.hasEdit(images[pos].id)) || trim != null) View.VISIBLE else View.GONE
+            // 影片左下角已有解析度徽章：已裁切徽章改放左上角，避免重疊
+            (badge.layoutParams as LayoutParams).let { lp ->
+                val g = if (video) Gravity.TOP or Gravity.START else Gravity.BOTTOM or Gravity.START
+                if (lp.gravity != g) { lp.gravity = g; badge.layoutParams = lp }
+            }
+            // 影片：右下角也有編輯（裁切）鈕，中央保留播放圖示（v1.8.0）
+            edit.visibility = View.VISIBLE
+            edit.contentDescription = getString(R.string.edit)
             play.visibility = if (video) View.VISIBLE else View.GONE
             val label = if (video) images[pos].videoUrl?.let { videoLabels[it] } else null
             resBadge.text = label ?: ""
@@ -729,7 +738,7 @@ class MainActivity : Activity() {
         val id = filePrefix ?: return
         val picks = images.indices.filter { selected[it] }
         if (picks.isEmpty() || SaveState.isRunning) return
-        val items = picks.map { i -> SaveItem(i, images[i], if (images[i].isVideo) null else EditStore.getEdit(images[i].id)) }
+        val items = picks.map { i -> SaveItem(i, images[i], if (images[i].isVideo) null else EditStore.getEdit(images[i].id), if (images[i].isVideo) EditStore.getTrim(images[i].id) else null) }
         val job = SaveJob(SaveJobs.nextId(), id, items, fromShare)
         activeJobId = job.id
         activeJobPrefix = id
@@ -924,6 +933,15 @@ class MainActivity : Activity() {
         val vu = img.videoUrl ?: return
         if (!img.isVideo) return
         startActivity(Intent(this, VideoPlayerActivity::class.java).putExtra(VideoPlayerActivity.EXTRA_URL, vu))
+    }
+
+    /** 開啟影片裁切編輯器（v1.8.0）。 */
+    private fun openTrimEditor(pos: Int) {
+        if (busy || pos !in images.indices) return
+        val img = images[pos]
+        if (!img.isVideo || img.videoUrl == null) return
+        @Suppress("DEPRECATION")
+        startActivityForResult(Intent(this, VideoTrimActivity::class.java).putExtra(VideoTrimActivity.EXTRA_ID, img.id), REQ_EDIT)
     }
 
     // ---------------- 影片第一幀縮圖 ----------------

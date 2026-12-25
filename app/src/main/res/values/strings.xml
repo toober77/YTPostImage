@@ -8,7 +8,7 @@
     <string name="found_n">找到 %1$d 張。點圖選取，點右下角鉛筆可裁切／旋轉。</string>
     <string name="found_videos">找到 %1$d 個影片</string>
     <string name="found_pics_videos">找到 %1$d 張圖片、%2$d 個影片</string>
-    <string name="found_suffix">。點圖選取，點右下角鉛筆可裁切／旋轉（影片不能編輯）。</string>
+    <string name="found_suffix">。點圖選取，點右下角鉛筆可編輯（圖片可裁切／旋轉，影片可裁切時間）。</string>
     <string name="fetching_threads">正在讀取 Threads 貼文…（實驗性）</string>
     <string name="err_threads_no_media">這則 Threads 貼文沒有圖片或影片（Threads 功能為實驗性）。</string>
     <string name="err_threads_unavailable">找不到這則 Threads 貼文（可能已刪除、非公開，或 Threads 版面已變動；Threads 功能為實驗性）。</string>
@@ -96,4 +96,17 @@
     <string name="last_result_saved">✓ 已儲存　%1$s</string>
     <string name="last_result_failed">✗ 失敗　%1$s（%2$s）</string>
     <string name="last_result_skipped">－ 未儲存　%1$s（已中斷）</string>
+    <!-- v1.8.0 影片裁切 -->
+    <string name="trim_title">裁切影片</string>
+    <string name="trim_loading">正在下載影片…</string>
+    <string name="trim_loading_pct">正在下載影片… %1$d%%</string>
+    <string name="trim_scanning">正在分析關鍵幀…</string>
+    <string name="trim_load_failed">無法載入影片，請檢查網路後再試</string>
+    <string name="trim_no_keyframes">找不到關鍵幀，只能保留完整影片或改用頭尾兩端</string>
+    <string name="trim_keyframes_n">關鍵幀 %1$d 個（把手會吸附到關鍵幀）</string>
+    <string name="trim_play">播放</string>
+    <string name="trim_pause">暫停</string>
+    <string name="trim_reset">重設</string>
+    <string name="badge_trimmed">已裁切 %1$s</string>
+    <string name="edit_video">裁切影片</string>
 </resources>

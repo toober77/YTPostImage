@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** 一個要儲存的項目。[index] 是它在貼文中的索引（檔名序號＝index+1）；[edit] 是按下儲存當下的編輯狀態快照。 */
-class SaveItem(val index: Int, val image: PostImage, val edit: EditState?)
+class SaveItem(val index: Int, val image: PostImage, val edit: EditState?, /** 影片裁切快照（v1.8.0）。 */ val trim: TrimSpec? = null)
 
 /** 一次儲存工作（v1.7.0）。放在行程內的 [SaveJobs]，不經 Intent 傳遞。 */
 class SaveJob(val id: Long, val prefix: String, val items: List<SaveItem>, val fromShare: Boolean)

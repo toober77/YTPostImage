@@ -29,6 +29,8 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"/>
         <!-- v1.7.0：儲存工作在前景服務執行，App 退到背景也會繼續；移除工作時不停止 -->
+        <activity android:name=".VideoTrimActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"/>
         <service android:name=".SaveService" android:exported="false"
             android:foregroundServiceType="dataSync" android:stopWithTask="false"/>
     </application>
