@@ -22,6 +22,14 @@ object EditStore {
     @Synchronized fun cachedVideo(id: String): java.io.File? = videoFiles[id]?.takeIf { it.isFile && it.length() > 0 }
     @Synchronized fun setCachedVideo(id: String, f: java.io.File) { videoFiles[id] = f }
 
+    /** 目前記錄的影片快取檔路徑（含裁切設定記住的路徑）；啟動清理用來判斷哪些檔案還在使用。 */
+    @Synchronized fun cachedVideoPaths(): Set<String> {
+        val s = HashSet<String>()
+        videoFiles.values.forEach { s.add(it.absolutePath) }
+        trims.values.forEach { t -> t.cachePath?.let { s.add(it) } }
+        return s
+    }
+
     /** 刪除所有影片快取檔（載入新貼文時呼叫）。 */
     @Synchronized fun clearVideoCache() {
         videoFiles.values.forEach { try { it.delete() } catch (_: Throwable) {} }
