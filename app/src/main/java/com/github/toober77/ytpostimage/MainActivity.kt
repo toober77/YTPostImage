@@ -58,10 +58,8 @@ class MainActivity : Activity() {
     private var busy = false
     private var pendingSave = false
     private var fromShare = false
-    // ---- 檢查更新（v1.9.0）----
-    private var updateUi: UpdateUi? = null
-    private lateinit var updateDot: View
-    @Volatile private var autoCheckStarted = false
+    // ---- 檢查更新（v1.9.0）：github flavor 有實作；play flavor 為空實作 ----
+    private val updates = UpdateSupport(this)
 
     // v1.7.0：背景儲存
     private var activeJobId = -1L
@@ -94,7 +92,8 @@ class MainActivity : Activity() {
         SystemBarInsets.enableEdgeToEdge(this)
         buildUi()
         handleIntent(intent)
-        setupUpdates(savedInstanceState)
+        // 從分享進入時不檢查更新（由 flavor 的 UpdateSupport 決定）
+        updates.onCreate(savedInstanceState, shared = intent?.action == Intent.ACTION_SEND || fromShare)
         SaveState.addListener(saveListener)
         if (intent?.getBooleanExtra(SaveNotifications.EXTRA_SHOW_RESULT, false) == true) showPersistedResult()
     }
@@ -112,7 +111,7 @@ class MainActivity : Activity() {
         dismissProgressDialog()
         io.shutdownNow()
         framePool.shutdownNow()
-        updateUi?.shutdown()
+        updates.onDestroy()
     }
 
     override fun onResume() {
@@ -121,7 +120,7 @@ class MainActivity : Activity() {
         if (cells.isNotEmpty()) { cells.forEach { it.bind() }; scheduleRelayout() }
         SaveState.mainVisible = true
         SaveNotifications.cancelResult(this)
-        updateUi?.onResume()
+        updates.onResume()
         // 轉螢幕、退到背景再回來：重新接上進度對話框或補處理結果
         onSaveState(SaveState.state)
     }
@@ -182,27 +181,8 @@ class MainActivity : Activity() {
             setOnClickListener { pasteAndFetch() }
         }
         top.addView(goBtn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
-        // v1.9.0：右上角低調的「檢查更新」按鈕，有新版時顯示小紅點
-        val upd = FrameLayout(this).apply {
-            contentDescription = getString(R.string.update_button)
-            isClickable = true
-            isFocusable = true
-            tag = "update_button"
-            setOnClickListener { updateUi?.showDialog() }
-        }
-        upd.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_update)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
-        updateDot = View(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF1744.toInt()); setStroke(dp(1), COL_BG) }
-            visibility = View.GONE
-            tag = "update_dot"
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        upd.addView(updateDot, FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP or Gravity.END).apply { topMargin = dp(6); rightMargin = dp(6) })
-        top.addView(upd, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(2) })
+        // v1.9.0：右上角低調的「檢查更新」按鈕（只有 github flavor 會加入）
+        updates.addButton(top)
         root.addView(top, LinearLayout.LayoutParams(-1, -2))
 
         // 兩欄瀑布流（各欄獨立堆疊，依高度分配）
@@ -485,36 +465,8 @@ class MainActivity : Activity() {
     internal fun cellAspectForTest(pos: Int) = cells[pos].aspect
     internal fun cellBitmapForTest(pos: Int): Bitmap? = bitmapFor(pos)
 
-    // ---------------- 檢查更新（v1.9.0） ----------------
-
-    private fun setupUpdates(saved: Bundle?) {
-        val u = UpdateUi(this)
-        updateUi = u
-        u.onChanged = { refreshUpdateDot() }
-        refreshUpdateDot()
-        // 只在第一次建立時清理舊的更新 APK（轉螢幕重建不刪，避免刪掉等待安裝的檔案）
-        if (saved == null && UpdateChecker.pendingApk(this) == null) { try { UpdateChecker.cleanStale(this, keep = null) } catch (_: Throwable) {} }
-        // 從分享進入時不檢查更新；只有一般開啟主畫面才在背景靜默檢查（每天最多一次）
-        val shared = intent?.action == Intent.ACTION_SEND || fromShare
-        if (!shared && !autoCheckStarted && UpdateChecker.shouldAutoCheck(UpdateChecker.lastCheckMs(this), System.currentTimeMillis())) {
-            autoCheckStarted = true
-            io.execute {
-                // 記錄嘗試時間：失敗也等 24 小時再試，避免一直重試
-                UpdateChecker.setLastCheckMs(this, System.currentTimeMillis())
-                val r = try { UpdateChecker.fetchLatest() } catch (_: Throwable) { null }
-                if (r != null) UpdateChecker.cacheRelease(this, r)
-                ui.post { if (!isDestroyed) refreshUpdateDot() }
-            }
-        }
-    }
-
-    private fun refreshUpdateDot() {
-        if (!::updateDot.isInitialized) return
-        updateDot.visibility = if (updateUi?.hasUpdate() == true) View.VISIBLE else View.GONE
-    }
-
-    internal fun updateDotVisibleForTest() = ::updateDot.isInitialized && updateDot.visibility == View.VISIBLE
-    internal fun updateUiForTest() = updateUi
+    /** 測試用：flavor 的更新整合（github 有按鈕／紅點；play 為空實作）。 */
+    internal fun updateSupportForTest() = updates
 
     // ---------------- 輸入來源 ----------------
 

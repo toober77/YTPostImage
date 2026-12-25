@@ -104,12 +104,12 @@ class UpdateRobolectricTest {
 
     @Test fun normalLaunchChecksSilentlyShowsDotWithoutDialog() {
         val a = launch()
-        waitFor { a.updateDotVisibleForTest() }
+        waitFor { a.updateSupportForTest().updateDotVisibleForTest() }
         assertEquals(1, srv.hits["/latest"])
-        assertTrue("red dot shown", a.updateDotVisibleForTest())
+        assertTrue("red dot shown", a.updateSupportForTest().updateDotVisibleForTest())
         assertEquals("v1.10.0", UpdateChecker.cachedRelease(a)!!.tag)
         assertTrue(UpdateChecker.lastCheckMs(a) > 0)
-        assertFalse("no dialog auto-opened", a.updateUiForTest()!!.dialogShowingForTest())
+        assertFalse("no dialog auto-opened", a.updateSupportForTest().updateUiForTest()!!.dialogShowingForTest())
         assertNull(ShadowDialog.getLatestDialog()?.takeIf { it.isShowing })
         shot(a.window.decorView, "main_update_red_dot.png")
     }
@@ -121,14 +121,14 @@ class UpdateRobolectricTest {
         val a = launch()
         repeat(30) { idle(20) }
         assertNull("throttled: no request", srv.hits["/latest"])
-        assertTrue("dot stays from cache", a.updateDotVisibleForTest())
+        assertTrue("dot stays from cache", a.updateSupportForTest().updateDotVisibleForTest())
 
         // 超過 24 小時 → 會檢查
         prefs.edit().putLong("last_check", System.currentTimeMillis() - UpdateChecker.DAY_MS - 1000).commit()
         val b = launch()
         waitFor { srv.hits["/latest"] != null }
         assertEquals(1, srv.hits["/latest"])
-        assertTrue(b.updateDotVisibleForTest())
+        assertTrue(b.updateSupportForTest().updateDotVisibleForTest())
     }
 
     @Test fun upToDateShowsNoDot() {
@@ -136,7 +136,7 @@ class UpdateRobolectricTest {
         val a = launch()
         waitFor { srv.hits["/latest"] != null && UpdateChecker.cachedRelease(a) != null }
         repeat(10) { idle(20) }
-        assertFalse(a.updateDotVisibleForTest())
+        assertFalse(a.updateSupportForTest().updateDotVisibleForTest())
     }
 
     @Test fun autoCheckErrorIsSilent() {
@@ -144,7 +144,7 @@ class UpdateRobolectricTest {
         val a = launch()
         waitFor { srv.hits["/latest"] != null }
         repeat(10) { idle(20) }
-        assertFalse(a.updateDotVisibleForTest())
+        assertFalse(a.updateSupportForTest().updateDotVisibleForTest())
         assertNull(ShadowDialog.getLatestDialog()?.takeIf { it.isShowing })
         assertFalse(a.isFinishing)
     }
@@ -152,7 +152,7 @@ class UpdateRobolectricTest {
     private fun openDialog(a: MainActivity) {
         a.window.decorView.findViewWithTag<View>("update_button").performClick()
         idle()
-        assertTrue(a.updateUiForTest()!!.dialogShowingForTest())
+        assertTrue(a.updateSupportForTest().updateUiForTest()!!.dialogShowingForTest())
     }
 
     @Test fun manualCheckUpToDate() {
@@ -162,7 +162,7 @@ class UpdateRobolectricTest {
         openDialog(a)
         assertTrue(dialogViews().filterIsInstance<TextView>().any { it.text.toString() == "目前版本：v1.9.0" })
         dialogButton("檢查更新").performClick()
-        val u = a.updateUiForTest()!!
+        val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { u.lastManualStatus != null }
         assertEquals("已是最新版本", dialogStatus())
         assertFalse(u.installVisibleForTest())
@@ -176,12 +176,12 @@ class UpdateRobolectricTest {
         openDialog(a)
         assertEquals("尚未檢查", dialogStatus())
         dialogButton("檢查更新").performClick()
-        val u = a.updateUiForTest()!!
+        val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { u.lastManualStatus != null }
         assertEquals(1, srv.hits["/latest"])
         assertEquals("發現新版本：v1.10.0", dialogStatus())
         assertTrue(u.installVisibleForTest())
-        assertTrue(a.updateDotVisibleForTest())
+        assertTrue(a.updateSupportForTest().updateDotVisibleForTest())
     }
 
     @Test fun manualCheckError() {
@@ -190,7 +190,7 @@ class UpdateRobolectricTest {
         val a = launch()
         openDialog(a)
         dialogButton("檢查更新").performClick()
-        val u = a.updateUiForTest()!!
+        val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { u.lastManualStatus != null }
         assertEquals("檢查失敗，請稍後再試", dialogStatus())
         assertFalse(u.installVisibleForTest())
@@ -212,7 +212,7 @@ class UpdateRobolectricTest {
         openDialog(a)
         assertEquals("有新版本：v1.10.0", dialogStatus())
         dialogButton("下載並安裝").performClick()
-        val u = a.updateUiForTest()!!
+        val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { u.progressShowingForTest() && srv.hits["/dl/YTPostImage-v1.10.0.apk"] != null }
         assertTrue(u.progressShowingForTest())
         waitFor { dialogViews().any { it.tag == "update_progress" && (it as TextView).text.isNotEmpty() } }
@@ -234,7 +234,7 @@ class UpdateRobolectricTest {
         prepareNewer(a)
         openDialog(a)
         dialogButton("下載並安裝").performClick()
-        val u = a.updateUiForTest()!!
+        val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { UpdateChecker.pendingApk(a) != null }
         val f = UpdateChecker.pendingApk(a)!!
         assertEquals("YTPostImage-v1.10.0.apk", f.name)
@@ -267,7 +267,7 @@ class UpdateRobolectricTest {
         openDialog(a)
         shot(ShadowDialog.getLatestDialog()!!.window!!.decorView, "update_dialog_newer.png")
         dialogButton("下載並安裝").performClick()
-        val u = a.updateUiForTest()!!
+        val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { u.lastInstallIntentForTest != null }
         val install = u.lastInstallIntentForTest!!
         assertNotNull(install)
@@ -284,7 +284,7 @@ class UpdateRobolectricTest {
         prepareNewer(a)
         openDialog(a)
         dialogButton("下載並安裝").performClick()
-        val u = a.updateUiForTest()!!
+        val u = a.updateSupportForTest().updateUiForTest()!!
         waitFor { srv.hits["/dl/YTPostImage-v1.10.0.apk"] != null && !u.downloadingForTest() && !u.progressShowingForTest() }
         repeat(10) { idle(20) }
         val leftovers = updatesDir().listFiles()?.toList().orEmpty()

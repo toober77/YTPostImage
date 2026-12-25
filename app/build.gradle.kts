@@ -28,6 +28,13 @@ android {
             }
         }
     }
+    // 發行管道分流：github＝GitHub Releases（含 App 內檢查更新）；play＝Google Play（不含自我更新）
+    // 兩者套件名相同，不加 applicationIdSuffix
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") { dimension = "distribution" }
+        create("play") { dimension = "distribution" }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true

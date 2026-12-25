@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- github flavor 專用：App 內從 GitHub Releases 檢查／下載更新並喚起系統安裝畫面 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- v1.9.0：使用者主動按「下載並安裝」後，喚起系統安裝畫面安裝新版 APK -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- v1.9.0：Android 11+ 套件可見性，讓系統安裝程式與「安裝未知應用程式」設定頁可被喚起 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="application/vnd.android.package-archive"/>
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES"/>
+        </intent>
+    </queries>
+    <application>
+        <!-- v1.9.0：把下載到 cacheDir/updates 的 APK 交給系統安裝程式 -->
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/>
+        </provider>
+    </application>
+</manifest>

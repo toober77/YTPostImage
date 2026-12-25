@@ -7,18 +7,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <!-- v1.9.0：使用者主動按「下載並安裝」後，喚起系統安裝畫面安裝新版 APK -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <!-- v1.9.0：Android 11+ 套件可見性，讓系統安裝程式與「安裝未知應用程式」設定頁可被喚起 -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.VIEW"/>
-            <data android:mimeType="application/vnd.android.package-archive"/>
-        </intent>
-        <intent>
-            <action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES"/>
-        </intent>
-    </queries>
     <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:largeHeap="true"
         android:theme="@style/Theme.App">
         <activity android:name=".MainActivity" android:exported="true"
@@ -45,12 +33,5 @@
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density"/>
         <service android:name=".SaveService" android:exported="false"
             android:foregroundServiceType="dataSync" android:stopWithTask="false"/>
-        <!-- v1.9.0：把下載到 cacheDir/updates 的 APK 交給系統安裝程式 -->
-        <provider android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/>
-        </provider>
     </application>
 </manifest>

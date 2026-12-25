@@ -113,7 +113,8 @@ IG 與 Threads 的影片縮圖左下角會顯示小徽章，例如「720p」，�
 - 按「儲存」時才真正裁切：用 MediaExtractor＋MediaMuxer 直接複製影音資料（不重新編碼，畫質不變），保留音訊與旋轉資訊。因為是無損裁切，起點會落在所選的關鍵幀。沒裁切的影片照舊直接串流存檔（若編輯器已下載過則直接用快取）。裁切後的影片一樣存到「影片/YTPostImage」，檔名不變。
 - 無損裁切的實際起點一定是關鍵幀；若影片的關鍵幀間隔很長，可選的裁切位置就比較少。
 
-## 檢查更新（v1.9.0）
+## 檢查更新（v1.9.0，只有 github 版本）
+- 以下功能只包含在 GitHub Releases 發布的 `github` 版本；`play` 版本完全不含檢查更新、更新按鈕／紅點與 `REQUEST_INSTALL_PACKAGES` 權限（見「發行版本（flavors）」）。
 - **不打擾**：不會自動跳出更新視窗；從其他 App 的分享選單進入時**完全不檢查**更新，不會影響抓圖與儲存。
 - 從桌面圖示正常開啟主畫面時，在背景靜默查詢 GitHub 最新版本（`https://api.github.com/repos/toober77/YTPostImage/releases/latest`），每 24 小時最多一次；查詢失敗會安靜略過，不顯示錯誤。
 - 發現較新版本時，只在主畫面右上角的「檢查更新」圖示顯示小紅點。點這個圖示會開啟深色的更新視窗，顯示目前版本與最新版本，並提供手動「檢查更新」；有新版時另有「下載並安裝」。
@@ -138,7 +139,7 @@ Android 10 以上不需要任何儲存權限；Android 9 會在第一次儲存�
 - 若 App 在背景時有檔案失敗（含逾時、部分成功），會另外發一則「儲存結果」通知（例如標題「已存 3 個，2 個失敗」，內文「1 個下載逾時、1 個下載失敗」），與進度通知分開，服務結束後仍保留。點通知會開啟 App 並顯示每個檔案的結果（已儲存／失敗原因／中斷未儲存）；結果存在 App 內部的小 JSON 檔，原本的畫面已關閉也能顯示。App 在前景時失敗只在畫面狀態區顯示，不發通知。
 - Android 13 以上在第一次儲存時請求一次通知權限；拒絕後不再詢問，儲存照常進行，只是看不到通知（仍有 toast）。
 - 新增權限：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、`POST_NOTIFICATIONS`。
-- `REQUEST_INSTALL_PACKAGES`（v1.9.0）：只在你主動按「下載並安裝」後，用來喚起系統安裝畫面安裝新版 APK；不會自動安裝。
+- `REQUEST_INSTALL_PACKAGES`（v1.9.0，只有 `github` 版本）：只在你主動按「下載並安裝」後，用來喚起系統安裝畫面安裝新版 APK；不會自動安裝。`play` 版本沒有這個權限。
 
 ## 已知限制
 - ⚠️ **這是解析 YouTube 網頁**，不是官方 API。YouTube 改版（頁面結構或圖片網址格式變動）可能讓解析失效，此時 App 會顯示「YouTube 版面已變動導致無法解析」，需要更新 App。
@@ -151,7 +152,22 @@ Android 10 以上不需要任何儲存權限；Android 9 會在第一次儲存�
 需要 JDK 17 與 Android SDK（platform 35）。
 ```sh
 echo "sdk.dir=/path/to/android-sdk" > local.properties
-./gradlew test assembleRelease
+./gradlew testGithubDebugUnitTest testPlayDebugUnitTest
+```
+
+## 發行版本（flavors）
+專案用 Gradle `productFlavors`（dimension `distribution`）分成兩個發行版本，套件名都是 `com.github.toober77.ytpostimage`（不加 `applicationIdSuffix`）：
+- **`github`**（`app/src/github/`）：GitHub Releases 用。包含 App 內的 GitHub 檢查更新（靜默檢查、右上角按鈕與小紅點、下載並安裝）、更新用的 FileProvider，以及 `REQUEST_INSTALL_PACKAGES` 權限（宣告在 `app/src/github/AndroidManifest.xml`）。GitHub 更新相關測試在 `app/src/testGithub/`。
+- **`play`**（`app/src/play/`）：日後上 Google Play 用。以空實作取代更新功能，完全不含自我更新程式、更新 UI、更新用 FileProvider 與 `REQUEST_INSTALL_PACKAGES` 權限。play 版本的檢查測試在 `app/src/testPlay/`。
+- 共用程式在 `app/src/main/`，共用測試在 `app/src/test/`。`INTERNET` 權限兩個版本都需要（抓貼文與媒體），保留在 `app/src/main/AndroidManifest.xml`。
+
+```sh
+# GitHub Release APK（簽章後輸出 app/build/outputs/apk/github/release/app-github-release.apk）
+./gradlew assembleGithubRelease
+# Google Play AAB（輸出 app/build/outputs/bundle/playRelease/app-play-release.aab）
+./gradlew bundlePlayRelease
+# 單元測試（兩個版本）
+./gradlew testGithubDebugUnitTest testPlayDebugUnitTest
 ```
 單元測試（`app/src/test`）：
 - `PostParserTest`：網址正規化、用兩份真實貼文 HTML 快照（單張、多張）測圖片擷取、尺寸後綴改寫。
